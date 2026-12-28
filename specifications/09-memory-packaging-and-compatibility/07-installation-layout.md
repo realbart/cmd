@@ -18,7 +18,7 @@ host `bat` or `cmd`, particularly the Windows system `cmd.exe`.
 | Explicit product `cmd` host launcher | `/usr/local/libexec/bat/cmd` | `/usr/local/libexec/bat/cmd` | `%ProgramFiles%\Bat\cmd.exe` |
 | Daemon and native session helpers | `/usr/local/libexec/bat/` | `/usr/local/libexec/bat/` | `%ProgramFiles%\Bat\bin\` |
 | DOS external command artifacts | `/usr/local/share/bat/dos/` | `/usr/local/share/bat/dos/` | `%ProgramFiles%\Bat\dos\` |
-| System default configuration | `/etc/bat/bat.toml` | `/Library/Application Support/Bat/bat.toml` | `%ProgramData%\Bat\bat.toml` |
+| System default configuration | `/etc/bat/config.ini` | `/Library/Application Support/Bat/config.ini` | `%ProgramData%\Bat\config.ini` |
 
 `batd` is started on demand as the invoking OS user, not as a shared
 privileged service. Shared installation files and defaults are writable only
@@ -36,25 +36,33 @@ For Windows use `%LOCALAPPDATA%\Programs\Bat\`, with `bat.exe`, `cmd.exe`,
 
 User configuration overrides system defaults and is read from:
 
-- Linux: `${XDG_CONFIG_HOME:-~/.config}/bat/bat.toml`.
-- macOS: `~/Library/Application Support/Bat/config/bat.toml`.
-- Windows: `%APPDATA%\Bat\bat.toml`.
+- Linux and macOS: `~/.bat/config.ini`.
+- Windows: `%APPDATA%\Bat\config.ini`.
 
-On Linux and macOS use a machine-local, per-UID rendezvous directory
-`/tmp/bat-<uid>/`, owned by that UID and mode `0700`, containing the
-singleton lock and, by default, `batd.sock`. Create and inspect it securely;
-reject foreign ownership, symlink substitution and unsafe permissions.
-`/tmp` here is an actual filesystem location, not the caller's `TMPDIR`.
-If it cannot safely support the rendezvous, report an explicit failure.
-An implementation may use a protected `/run/user/<uid>/bat/` endpoint on
-Linux, but must retain the same per-UID singleton rendezvous so mixed
-`XDG_RUNTIME_DIR` values and concurrent logins cannot start two daemons.
+The format and keys are defined in the
+[configuration specification](../01-contracts-and-platform-scope/05-configuration-file.md).
+
+On Linux and macOS the shared daemon's rendezvous directory is
+`~/.bat/run/<host-name>/`, containing `batd.lock`, `batd.sock` and
+`batd.log`. `~` is the home directory from the OS account database, not the
+`HOME` variable, so that the environment and concurrent logins cannot start
+two daemons. The host name separates machines that share a network home; each
+of them runs its own daemon. `~/.bat` and the directories below it are owned
+by the user with mode `0700` and are not symlinks. Create and inspect them
+securely; reject foreign ownership, symlink substitution and unsafe
+permissions with an explicit error.
+
+An account without a usable home directory gets a private daemon per outermost
+invocation, without a published rendezvous; see the
+[per-user singleton](../03-server-and-sessions/12-per-user-singleton.md) for
+when this applies and how it behaves.
+
 On Windows use `\\.\pipe\Bat-<user-SID>-v1` with an ACL restricted to that
 user and appropriate system principals and a per-SID singleton mechanism.
 Authenticate peers in both directions: path names, permissions and
 environment variables alone are insufficient.
 
-Only one daemon per OS user may run even when user-local and shared packages
+Only one shared daemon per OS user may run even when user-local and shared packages
 coexist; their clients must connect to the compatible existing authority or
 report a version conflict. They must never attach to another user's daemon.
 System defaults, user overrides and active runtime mappings are distinct;
@@ -113,8 +121,10 @@ On native Linux, Windows and macOS, run unattended clean user-local and
 shared install, invocation, upgrade, repair and uninstall in disposable
 isolated machines. Assert exact paths, modes/ACLs, no overwrites, collision
 errors and activation without repeated elevation. Two users must receive
-separate mutually inaccessible daemons, while two clients of one user share
-its daemon, including when their `XDG_RUNTIME_DIR` or `TMPDIR` differs.
+separate mutually inaccessible daemons, while two clients of one user with a
+usable home share its daemon, including when their `HOME`, `XDG_RUNTIME_DIR`
+or `TMPDIR` differs. An account without a usable home can run a batch file
+through a private daemon that leaves nothing behind.
 Test configuration precedence, idle shutdown/reactivation, DOS
 directory in the session PATH and no host PATH mutation. Exercise failed
 installation and rollback. Every check and cleanup has a timeout; unavailable

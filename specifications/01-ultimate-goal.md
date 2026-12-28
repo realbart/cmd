@@ -39,6 +39,10 @@ The product also provides a `cmd` launcher supporting `-c`/`-k` and Windows
 from the Windows system `cmd.exe`. `-c`/`/c` execute and exit;
 `-k`/`/k` execute and then enter the interactive prompt.
 
+Option style: `bat` itself takes Unix-style options only. Inside `bat`, and for
+the DOS commands including `cmd`, Windows behavior leads: `/` introduces a
+switch, and `-` is accepted only where the Windows command accepts it.
+
 ## Architecture requirements
 
 - A thin Rust client detects and, if necessary, starts the caller's per-user
@@ -85,8 +89,10 @@ from the Windows system `cmd.exe`. `-c`/`/c` execute and exit;
 
 - Interactive commands and `.bat`/`.cmd` files run through the same interpreter,
   including quoting, batch control flow, redirection and exit status.
-- Explicit mappings are visible across the same user's sessions but not
-  another user's daemon; per-session variables, current directories, input
+- Explicit mappings are visible across the same user's sessions on the shared
+  daemon (see the
+  [private-daemon exception](03-server-and-sessions/12-per-user-singleton.md))
+  but not another user's daemon; per-session variables, current directories, input
   and output remain isolated.
 - The test harness has bounded timeouts for every test and every potentially
   blocking operation, including cleanup. Native Linux, Windows and macOS

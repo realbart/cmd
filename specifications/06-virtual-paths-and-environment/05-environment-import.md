@@ -9,7 +9,7 @@ construct an isolated case-insensitive session environment:
    using the per-user registry. Preserve arbitrary non-path values verbatim.
 2. Identify path variables with a documented schema. Split native `PATH`
    using its OS list separator, translate entries using the component-aware
-   longest matching mapped root and render the product's Windows-style
+   last mount whose native root matches and render the product's Windows-style
    paths separated by `;`, preserving the caller's ordering. On fresh Linux,
    `/usr/bin:/bin` becomes `A:\usr\bin;A:\bin`.
 3. Translate the installed DOS directory through the same mapping and add

@@ -1,11 +1,14 @@
 # Initialize and update mappings
 
 **Result:** At each user's daemon startup create that user's mapping table
-from system-wide defaults overlaid by user configuration. On a fresh Linux
+from system-wide defaults overlaid by user configuration (see the
+[configuration file](../01-contracts-and-platform-scope/05-configuration-file.md)). On a fresh Linux
 installation assign `/` to `A:`, the first free drive letter.
-Apply user overrides per drive letter rather than replacing unrelated system
-defaults; document an explicit way for user configuration to remove a
-default mapping. Later runtime updates do not write either configuration
+Apply user overrides per mount point rather than replacing unrelated system
+defaults; an empty value in the user configuration removes a default mapping.
+A mapping can be a drive root or a directory below one, and paths can be
+excluded, as defined by the configuration file. Later runtime updates do not
+write either configuration
 file unless a future feature explicitly requests persistence.
 Accept repeated explicit mappings such as `-m c=/foo/bar`, with case-insensitive
 letters and native absolute roots. Initial mappings are established before

@@ -1,9 +1,10 @@
 # Invocation and redirected streams
 
 **Result:** Forward host arguments, working directory and environment without
-losing argument boundaries. Support `-c`, `-k`, Windows `/c`, `/k`, and
-mapping options; define command-string quoting separately from argv quoting.
-Do not treat an absolute Unix path as a Windows option.
+losing argument boundaries. `bat` accepts Unix-style options only (`-c`, `-k`,
+mapping options), so `/c` or `/?` is a path. Windows `/c` and `/k` belong to the
+product's `cmd` launcher and interpreter. Define command-string quoting
+separately from argv quoting.
 
 **Acceptance:** Paths with spaces and metacharacters, empty arguments, stdin,
 stdout, stderr and process exit codes survive host invocation. `-k` enters

@@ -12,3 +12,7 @@ install, relocate and run interactive and batch examples. Verify client and
 command file sizes, dependency resolution, OS execution rules, permissions,
 per-user daemon startup and noninteractive installation. A protective prefix
 is optional and no managed runtime is required.
+
+**Installed files:** only `bat`, `batd` and command files that DOS also has.
+The per-session host is therefore a mode of `batd`, not a separate program.
+Libraries and crates are linked in and must not add files.

@@ -16,3 +16,4 @@ experiments are deferred for the current phase.
 - [Streams and pipelines](06-streams-and-pipelines.md)
 - [Program resolution and execution](07-program-resolution.md)
 - [Nested BAT invocations reuse a session](08-nested-bat-sessions.md)
+- [START and new windows](09-start-and-new-window.md)

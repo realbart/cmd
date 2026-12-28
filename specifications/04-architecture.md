@@ -7,13 +7,17 @@ resolves to the product interpreter rather than the Windows system shell.
 
 ## One daemon per user, sessions and identity
 
-There is exactly one active `batd` per OS user. On Linux, user A's clients
-must never connect to user B's daemon: it runs with B's filesystem privileges.
-Use the same per-user isolation model on macOS and Windows. Each daemon is
-the only active mapping and session authority for its user, across that
-user's clients and installations. Concurrent startup is race-safe;
+There is at most one active shared `batd` per OS user. On Linux, user A's
+clients must never connect to user B's daemon: it runs with B's filesystem
+privileges. Use the same per-user isolation model on macOS and Windows. The
+shared daemon is the only mapping and session authority for its user, across
+that user's clients and installations. Concurrent startup is race-safe;
 incompatible daemon versions or competing installations report an explicit
 conflict rather than creating duplicate authorities.
+
+The exception is an account without a usable home directory: each outermost
+invocation then gets a private daemon that ends with it. See the
+[per-user singleton](03-server-and-sessions/12-per-user-singleton.md).
 
 A top-level `bat` invocation outside an existing product session connects to
 or starts the caller's `batd`, imports the caller's environment and creates

@@ -1,9 +1,9 @@
 use bat::{get_endpoint_path, get_runtime_dir, is_debug_enabled, is_peer_authorized, parse_idle_timeout, read_frame, write_frame};
-use std::fs::File;
+use std::fs::{File, OpenOptions, TryLockError};
 use std::os::unix::fs::{FileTypeExt, MetadataExt};
 use std::os::unix::io::AsRawFd;
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -84,7 +84,6 @@ impl Drop for EndpointGuard {
 }
 
 fn main() {
-    setup_logging();
     if let Err(error) = run() {
         eprintln!("{}", error);
         std::process::exit(1);
@@ -110,9 +109,43 @@ mod libc {
     }
 }
 
+/// Only the holder of this lock may replace or remove the endpoint; the file
+/// itself is never removed. Returns `None` if another daemon serves the endpoint.
+fn claim_endpoint(endpoint: &Path) -> Result<Option<File>, String> {
+    let lock = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(endpoint.with_extension("lock"))
+        .map_err(|e| format!("Failed to open daemon lock: {}", e))?;
+    // The holder may still be starting up or shutting down.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        match lock.try_lock() {
+            Ok(()) => return Ok(Some(lock)),
+            Err(TryLockError::WouldBlock) => {}
+            Err(TryLockError::Error(e)) => return Err(format!("Failed to lock daemon endpoint: {}", e)),
+        }
+        if UnixStream::connect(endpoint).is_ok() {
+            return Ok(None);
+        }
+        if Instant::now() >= deadline {
+            return Err("Another daemon holds the lock but does not accept connections".to_string());
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
 fn run() -> Result<(), String> {
     let idle_timeout = parse_idle_timeout(env::var_os("BAT_IDLE_TIMEOUT_SECS").as_deref())?;
-    let session_bin = env::args().nth(1).unwrap_or_else(|| "bat-session".to_string());
+    let session_bin = match env::args().nth(1) {
+        Some(path) => path,
+        None => env::current_exe()
+            .map_err(|e| format!("Could not find own executable: {}", e))?
+            .with_file_name("bat-session")
+            .to_string_lossy()
+            .into_owned(),
+    };
     let mut startup_reservation = if idle_timeout.is_zero()
         && env::args().nth(2).as_deref() == Some("--await-first-client")
     {
@@ -122,6 +155,11 @@ fn run() -> Result<(), String> {
     };
 
     let path = get_endpoint_path().expect("Failed to get endpoint path");
+    // Declared before the endpoint guard, so it is released after the endpoint is gone.
+    let Some(_lock) = claim_endpoint(&path)? else {
+        eprintln!("BATD_ALREADY_RUNNING");
+        return Ok(());
+    };
     
     let listener = match UnixListener::bind(&path) {
         Ok(l) => l,
@@ -155,6 +193,9 @@ fn run() -> Result<(), String> {
         idle_timeout,
     }));
     println!("BATD_READY");
+    // Only now: startup errors belong to the caller, and a second daemon must
+    // not truncate the log of the one already running.
+    setup_logging();
 
     let debug = is_debug_enabled();
     loop {
@@ -223,6 +264,14 @@ fn run() -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+fn report_session_start_failure(client_stream: &mut UnixStream, reason: &str) {
+    eprintln!("{}", reason);
+    let payload = format!("ERROR Failed to start session: {}", reason).into_bytes();
+    if let Err(error) = write_frame(client_stream, &bat::Frame::new(bat::FRAME_KIND_CONTROL, payload)) {
+        eprintln!("Failed to report session start failure: {}", error);
+    }
 }
 
 fn handle_client(
@@ -304,7 +353,7 @@ fn handle_client(
     let mut session_guard = match bat::spawn_with_pgid(cmd) {
         Ok(g) => g,
         Err(e) => {
-            eprintln!("Failed to spawn session: {}", e);
+            report_session_start_failure(&mut client_stream, &format!("Failed to spawn session: {}", e));
             return;
         }
     };
@@ -317,11 +366,11 @@ fn handle_client(
     let mut reader = std::io::BufReader::new(&mut session_stdout);
     let mut line = String::new();
     if let Err(e) = reader.read_line(&mut line) {
-        eprintln!("Failed to read SESSION_READY: {}", e);
+        report_session_start_failure(&mut client_stream, &format!("Failed to read SESSION_READY: {}", e));
         return;
     }
     if !line.contains("SESSION_READY") {
-        eprintln!("Session not ready: {}", line);
+        report_session_start_failure(&mut client_stream, &format!("Session not ready: {:?}", line));
         return;
     }
 
@@ -349,16 +398,13 @@ fn handle_client(
     });
 
     // Proxy Session -> Client (using frames)
-    loop {
-        match read_frame(&mut reader) {
-            Ok(frame) => {
-                if write_frame(&mut client_stream, &frame).is_err() {
-                    break;
-                }
-            }
-            Err(_) => {
-                break;
-            }
+    // When the client is gone, keep draining so that the session can end its command
+    // before the guard stops the session.
+    let mut client_open = true;
+    while let Ok(frame) = read_frame(&mut reader) {
+        if client_open && write_frame(&mut client_stream, &frame).is_err() {
+            client_open = false;
+            let _ = client_stream.shutdown(std::net::Shutdown::Both);
         }
     }
     

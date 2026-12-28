@@ -1,23 +1,140 @@
 # Progress
 
-## Open bugs (next step: handle these first, in this order)
+## Running all checks
+
+`bash scripts/test.sh` runs the container tests, the host build and the
+real-`pwsh` terminal test, with timeouts and a short summary.
+
+## Open bugs (none open)
+
+### BUG-3: terminal keeps mouse reporting on after `batd` is killed
+
+- Status: done on Linux (2026-12-28); user confirmation in Konsole pending.
+- Fix: `src/terminal_modes.rs` follows the forwarded output;
+  `TerminalRestorer` in `bat` reverts modes still changed. Test
+  `abrupt_end_reverts_terminal_emulator_modes` failed before the fix;
+  `bash scripts/test.sh` passes after it.
+- Reproduce: in a `bat` session with a program that enables mouse reporting,
+  such as `tmux`, kill `batd`.
+- Actual: the user is back in the outer shell (correct), but mouse clicks
+  show up as escape codes.
+- Expected: terminal modes enabled during the session are switched off.
+- Likely cause (from the code, not verified): `TerminalRestorer` in
+  `src/bin/bat.rs` restores only the termios settings. The program in the
+  session never sends its disable sequences, so the terminal emulator stays in
+  that mode. The same applies to any abrupt end of the program or session.
+- Suggested fix: `bat` tracks the DEC private modes in the output it forwards
+  and, on every exit path, reverts only those still changed: mouse reporting
+  (9, 1000, 1002, 1003) and its encodings (1005, 1006, 1015), focus events
+  (1004), bracketed paste (2004), alternate screen (47, 1047, 1049) and hidden
+  cursor (25). Sequences may be split across frames. A blind reset could
+  disturb modes the outer terminal had set.
+- Acceptance: PTY test in `tests/command_output.rs`: a program in the session
+  emits `ESC[?1000h ESC[?1006h`, the test kills its own `batd`, and the client
+  output ends with the matching disable sequences; modes never enabled are not
+  touched. Ask the user to confirm in Konsole.
+- Specifications: `specifications/04-thin-client/03-restore-local-terminal.md`
+  and `specifications/03-server-and-sessions/09-mouse-input.md`.
+
+## Terminal part: finished
+
+Agreed on 2026-12-28: finish these, one tested step at a time, before the next
+major part (parser, then state). Checks run only through `scripts/test.sh`.
+All five steps are done on Linux (2026-12-29).
+
+1. BUG-3: restore terminal emulator modes. Done.
+2. Redirected streams: done. A PTY is used only when stdin and stdout are both
+   terminals, otherwise pipes; stderr stays separate when it is redirected;
+   input is bounded by acknowledgements; end of file is forwarded; a broken
+   output pipe ends `bat` with 141. Four new tests failed before the change.
+3. Exit statuses: done. A command or `bat` ended by a signal gives 128 plus
+   the signal number. The new test failed before the change.
+4. `-c`, `-k` and help: done. `bat` has Unix-style options only; `/c`, `/k`
+   and `/?` are left to the future `cmd` launcher. `-h`, `--help` and `-v` start
+   no daemon.
+5. Cleanup: done. The test hooks in `bat-session` and the `pkill` tests
+   (`terminal.rs`, `invocation.rs`, `session.rs`, `startup.rs`) are removed;
+   their useful coverage is in `tests/command_output.rs`, together with new
+   checks for input pass-through, resize and Ctrl+C. The runner now also runs
+   `auth`, `cleanup`, `diagnostics`, `endpoint` and `readiness`.
+
+Final result: `bash scripts/test.sh` passes (59 tests, host build, real `pwsh`
+terminal test).
+
+Limitations: macOS, Windows and ARM are untested. Redirecting only one of
+stdin and stdout gives pipes for both, so `echo x | bat less` has no terminal.
+The command language is still that of `sh`.
+
+Next major part: parsing and tokenizing of command lines, then session state.
+
+Moved to the very end: `bat`'s own multiplexer for `START`
+(`07-command-interpreter-and-batch/09-start-and-new-window.md`).
+
+## Task: senior Rust code review
+
+Status: in progress (requested on 2026-12-29), ahead of the parser.
+
+Step 1: done. The findings are in [REVIEW.md](REVIEW.md) and
+`AI-setup/prompt.txt` has a "Code quality" section (changed at the user's
+request). No code changed; `bash scripts/test.sh` passed before and after.
+
+Next action: the first item of "Proposed order" in `REVIEW.md` (defects A1 to
+A5 and B1, one at a time, test first).
+
+Decisions (user, 2026-12-29): the `libc` crate is approved, as is anything that
+adds no installed files. Only `bat`, `batd` and command files that DOS also has
+are installed, so `bat-session` must merge into `batd` (`REVIEW.md` J1).
+
+Review all code and tests as a senior Rust developer:
+
+- Portability: no shortcuts that make targeting another platform hard later.
+  Known already: `ptsname` in `src/lib.rs` is declared with `i8` instead of
+  `c_char`, which should not compile on aarch64 (from the code, not tried).
+- Do not reinvent the wheel: find hand-written code that the standard library
+  or a well-maintained crate already provides. The user wants as few external
+  dependencies as possible; `libc` is approved, justify any other crate and let
+  the user decide. Vendoring the sources (`cargo vendor`) keeps builds offline.
+- No magic constants (inline numbers and strings).
+- Method and variable names are clearly readable and follow Rust guidelines.
+- The amount of inline documentation is right. Prefer method-level comments,
+  especially where the name needs explanation; they state the higher goal the
+  method serves, not what happens inside it. A need for inline comments means
+  unclear variable names or a method that should be split.
+- Code files are not too long; if they are, single responsibility is usually
+  violated. A command implementation (`bat`, `dir`) describes all its
+  parameters in one file, but delegates work to code that other methods can
+  also call.
+
+Order of work:
+
+1. Collect the review comments in a file, as a task, before fixing anything.
+2. If there are many, find the common thread and adjust `AI-setup/prompt.txt`
+   so the problems do not come back.
+3. Fix. Preferably refactor without changing tests; otherwise change either the
+   tests or the code at a time, and get everything working in between.
+
+## Open items
+
+- Standing rule: every step that adds an option updates `bat --help`.
+- To decide later: option style when `bat` itself runs on Windows. The specs
+  that allow both styles probably come from the earlier multiplatform C#
+  version. This includes `-c`/`-k` on the `cmd` launcher.
 
 ### BUG-1: regression runner fails since daemon logging was added
 
-- Status: open, ready. This is the next step; the regression baseline is red.
-- Also affects other idle tests: the leftover `batd.log` makes their temporary
-  directory removal fail (`DirectoryNotEmpty`), which aborts the test binary.
-- Reproduce: `bash scripts/test-focused.sh`.
-- Actual: `startup_configuration_rejects_invalid_values` in
-  `tests/idle_shutdown.rs` fails with "missing diagnostic" (empty stderr), then
-  panics in `Drop` (`DirectoryNotEmpty`), which aborts the idle test binary.
-- Cause: `setup_logging()` in `src/bin/batd.rs` redirects stderr to
-  `<runtime_dir>/batd.log`, including startup configuration errors.
-- Expected: invalid startup configuration is still reported on the caller's
-  stderr, and the full runner passes.
-- Related: a manually started `batd` without an argument looks up `bat-session`
-  in `PATH`; if it is missing, "Failed to spawn session" is only explained in
-  `batd.log`.
+- Status: done on Linux (2026-12-28).
+- Specification:
+  `specifications/01-contracts-and-platform-scope/04-idle-timeout-configuration.md`.
+- Changes: `batd` redirects stderr to `batd.log` only after a successful
+  startup, and without an argument uses the `bat-session` next to itself.
+  Tests remove `batd.log` during cleanup; two tests were added.
+- Results: before the fix the existing test and both new tests failed for the
+  expected reasons (20 other idle tests passed). After the fix
+  `bash scripts/test.sh` passed: 1 daemon unit, 4 command-output, 23 idle,
+  3 protocol, host build and the real-`pwsh` terminal test.
+- Limitation: a `batd` started by `bat` that fails before it is ready (for
+  example on bind) reports to a discarded stderr, not to the log.
+- Not fixed: if the session cannot be spawned, `bat` exits without a message.
 
 ### BUG-2: `pwsh` hangs inside a `bat` session
 
@@ -38,10 +155,8 @@
   - `python3 scripts/test-pwsh-terminal.py` passed, including
     `bat` > `bash` > `pwsh`.
 - Not tested: macOS, Windows, interactive full-screen programs, large pastes.
-- Leftovers: `session.rs` still has the unused `SET_RAW_MODE` and
-  `TOGGLE_RAW_*` hooks (they swallow input equal to those words);
-  `tests/terminal.rs` still relies on them, is not in the runner and uses
-  `pkill`.
+- Leftovers (removed on 2026-12-29): the `SET_RAW_MODE` and `TOGGLE_RAW_*`
+  hooks in `session.rs` and `tests/terminal.rs`.
 - Specifications:
   `specifications/03-server-and-sessions/07-terminal-input-and-output.md`,
   `specifications/03-server-and-sessions/08-terminal-mode-changes.md` and
@@ -79,6 +194,61 @@
   Non-TTY behaviour stays unchanged. Ask the user to confirm with real `pwsh`.
 
 ## Current step
+
+- Step: Concurrent client startups
+- Status: done on Linux (2026-12-28).
+- Specification:
+  `specifications/04-thin-client/02-concurrent-client-startup.md`.
+- Changes: `batd` takes an exclusive lock on `batd.lock` in the runtime
+  directory for its whole life; only the holder may replace or remove the
+  socket. Another daemon exits successfully when the endpoint accepts a
+  connection, and fails after 5s if the lock is held but it never does.
+  `tests/concurrent.rs` replaced its `pkill`-based test and is now in
+  `scripts/test-focused.sh`. Other tests remove `batd.lock`.
+- Tests: `bash scripts/test.sh` passed before the change. The new daemon race
+  test then failed in round 0 (a daemon panicked while binding after removing
+  the stale socket); the client recovery test already passed. After the fix
+  all checks pass: 1 + 8 + 2 + 23 + 3, host build and the `pwsh` test.
+- Limitations: needs Rust 1.89 or newer (`File::try_lock`); macOS and Windows
+  untested.
+- Observed for `03-server-and-sessions/12-per-user-singleton.md`, not fixed:
+  an existing runtime directory is used without checking its owner or mode
+  (the `/tmp/bat-run-<uid>` fallback could be created by another user), and a
+  different `XDG_RUNTIME_DIR` yields a second daemon for the same user.
+- Next action: that per-user singleton specification. On 2026-12-28 the user
+  decided that the shared daemon lives in `~/.bat/run/<host-name>/` (home from
+  the account database) and that accounts without a usable home get a private
+  daemon per outermost invocation. The specifications were updated; the code
+  still uses `BAT_RUNTIME_DIR`, `XDG_RUNTIME_DIR` or `/tmp`. Implement the
+  shared rendezvous and the private daemon as separate steps. A new
+  `01-contracts-and-platform-scope/05-configuration-file.md` specifies
+  `config.ini` (`~/.bat/config.ini`), mount points, exclusions and startup
+  scripts; nothing of it is
+  implemented.
+
+## Recorded step: termination and errors
+
+- Step: Termination and errors
+- Status: done (2026-12-28)
+- Specification:
+  `specifications/03-server-and-sessions/11-termination-and-errors.md`, with
+  the outcomes from
+  `specifications/01-contracts-and-platform-scope/02-prompt-and-process-lifecycle.md`.
+- Scope: session spawn failure, session-process exit, daemon exit and client
+  disconnect. Liveness probes and `--shutdown` remain out of scope.
+- Changes: `bat` reports "the connection to the session was lost" and exits 1
+  when the connection closes without `EXIT_STATUS`/`ERROR`, after restoring
+  the terminal (was: silent exit 0). `batd` sends `ERROR Failed to start
+  session: ...` when the session cannot start (was: silent close).
+- Tests: `bash scripts/test.sh` passed before the change; the new cases in
+  `tests/command_output.rs` and the updated log case in
+  `tests/idle_shutdown.rs` failed as expected; all checks pass after it.
+  Client-disconnect cleanup already worked and now has a regression case.
+- Not covered: `bat` stopped by SIGHUP/SIGINT/SIGQUIT/SIGTERM still exits 0;
+  cleanup of background jobs of an interactive shell on disconnect is not
+  verified; macOS and Windows untested (cleanup tests read `/proc`).
+
+## Previous recorded step
 
 - Step: Resume runtime daemon idle timeout updates
 - Status: done (runtime timeout scope on Linux)

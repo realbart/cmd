@@ -2,7 +2,9 @@
 
 # Daemon idle configuration
 
-The daemon's client-free idle period is configured at daemon startup with
+This applies to the shared daemon; a
+[private daemon](../03-server-and-sessions/12-per-user-singleton.md) has no
+idle period. The daemon's client-free idle period is configured at daemon startup with
 `BAT_IDLE_TIMEOUT_SECS`. The default is **3600 seconds** (one hour). A value
 is an ASCII decimal integer from 0 through 604800 seconds (seven days),
 inclusive. Zero means stop as soon as the last client leaves, not forcibly

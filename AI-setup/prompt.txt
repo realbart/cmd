@@ -51,6 +51,25 @@ At the start of each iteration:
    a fresh session and uses PROGRESS.md and the repository as its handoff; do
    not rely on this conversation's context.
 
+Code quality, for every step that touches code:
+- After the tests pass, review your own change as a senior Rust developer and
+  refactor before finishing the step, with the tests still passing. Making the
+  smallest fix is not enough if it leaves a function doing several things.
+- A method has one purpose and a readable name; a file has one
+  responsibility. Split instead of adding to an already long function or file.
+- Give methods a short doc comment on the higher goal they serve where the
+  name needs it. Do not narrate the code; rename or split instead.
+- No magic numbers or strings. Whatever two programs or files share (protocol
+  messages, names, limits) is defined once.
+- Keep platform-specific code (FFI, terminal, process, socket, signal) in the
+  platform module, guarded for the platforms it really supports.
+- Do not hand-write what the standard library or an approved crate provides.
+  Approved: `libc`. Never add another dependency without the user's decision.
+- The only installed files are `bat`, `batd` and command files that DOS also
+  has. Do not add programs or runtime library files.
+- Never ignore an error without saying why it is safe.
+- Run formatter and linter checks when the test runner includes them.
+
 Record new behavioral checks as repeatable test code or a test script, not
 one-off manual test commands. Prefer extending existing tests and reusing an
 existing test runner such as scripts/test-focused.sh. Run the same recorded

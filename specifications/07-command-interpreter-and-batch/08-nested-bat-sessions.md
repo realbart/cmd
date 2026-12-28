@@ -1,7 +1,8 @@
 # Nested BAT invocation reuses the session
 
 **Result:** An invocation of the product's `bat` or `cmd` inside an existing
-product session reuses that session and the singleton daemon. A nested
+product session reuses that session and its daemon, whether that is the shared
+or a [private daemon](../03-server-and-sessions/12-per-user-singleton.md). A nested
 interpreter may have a separate logical frame, environment scope and exit
 status where DOS/CMD compatibility requires them, but it does not allocate
 another session. Executing, chaining or calling a `.bat`/`.cmd` file likewise

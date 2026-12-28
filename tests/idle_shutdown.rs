@@ -138,6 +138,12 @@ impl Drop for TestDaemon {
         if socket.exists() {
             fs::remove_file(socket).expect("remove test socket");
         }
+        for name in ["batd.log", "batd.lock"] {
+            let file = self.runtime.join(name);
+            if file.exists() {
+                fs::remove_file(file).expect("remove test file");
+            }
+        }
         fs::remove_dir(&self.runtime).expect("remove test runtime");
     }
 }
@@ -207,6 +213,65 @@ fn startup_configuration_rejects_invalid_values() {
         );
         assert!(!get_endpoint_path_in(&daemon.runtime).exists());
     }
+}
+
+#[test]
+fn daemon_log_records_failures_and_survives_a_second_start() {
+    let runtime = TestDaemon::new_runtime();
+    let child = Command::new(env!("CARGO_BIN_EXE_batd"))
+        .arg(runtime.join("no-such-session"))
+        .env("BAT_RUNTIME_DIR", &runtime)
+        .env_remove("BAT_IDLE_TIMEOUT_SECS")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("start daemon");
+    let mut daemon = TestDaemon { child, runtime };
+    daemon.wait_ready();
+
+    let mut stream = UnixStream::connect(get_endpoint_path_in(&daemon.runtime)).expect("connect");
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    write_frame(&mut stream, &Frame::new(FRAME_KIND_CONTROL, b"GET_PID".to_vec())).unwrap();
+    let response = read_frame(&mut stream).expect("startup failure report");
+    assert!(response.payload.starts_with(b"ERROR "), "{response:?}");
+    let log = daemon.runtime.join("batd.log");
+    let failure = "Failed to spawn session";
+    assert!(fs::read_to_string(&log).unwrap().contains(failure));
+
+    let mut second = Command::new(env!("CARGO_BIN_EXE_batd"))
+        .env("BAT_RUNTIME_DIR", &daemon.runtime)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("start second daemon");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while second.try_wait().expect("check second daemon").is_none() {
+        if Instant::now() >= deadline {
+            second.kill().expect("stop second daemon");
+            second.wait().expect("reap second daemon");
+            panic!("second daemon did not exit");
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(fs::read_to_string(&log).unwrap().contains(failure));
+}
+
+#[test]
+fn daemon_without_argument_uses_the_session_binary_next_to_it() {
+    let runtime = TestDaemon::new_runtime();
+    let child = Command::new(env!("CARGO_BIN_EXE_batd"))
+        .env("BAT_RUNTIME_DIR", &runtime)
+        .env_remove("BAT_IDLE_TIMEOUT_SECS")
+        .env("PATH", "/nonexistent")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("start daemon");
+    let mut daemon = TestDaemon { child, runtime };
+    daemon.wait_ready();
+    daemon.connect();
 }
 
 #[test]

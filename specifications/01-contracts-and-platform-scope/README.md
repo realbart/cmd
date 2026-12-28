@@ -9,3 +9,4 @@ lifecycles, configuration and the local communication contract.
 - [Prompt and process lifecycle](02-prompt-and-process-lifecycle.md)
 - [Local communication contract](03-local-communication-contract.md)
 - [Idle configuration](04-idle-timeout-configuration.md)
+- [Configuration file and startup scripts](05-configuration-file.md)

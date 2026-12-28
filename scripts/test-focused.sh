@@ -11,4 +11,4 @@ exec timeout --kill-after=5s 120s podman run \
     -e HOME=/tmp/home -e CARGO_HOME=/tmp/cargo -e CARGO_TARGET_DIR=/tmp/target \
     -v "$PWD:/workspace:ro" --workdir /workspace \
     --entrypoint sh localhost/bat-ai-agent:1 \
-    -c 'mkdir -p "$HOME" "$CARGO_HOME"; exec cargo test --locked --offline --no-fail-fast --bin batd --test idle_shutdown --test command_output --test protocol "$@"' sh "$@"
+    -c 'mkdir -p "$HOME" "$CARGO_HOME"; exec cargo test --locked --offline --no-fail-fast --bin batd --test idle_shutdown --test command_output --test protocol --test concurrent --test auth --test cleanup --test diagnostics --test endpoint --test readiness "$@"' sh "$@"

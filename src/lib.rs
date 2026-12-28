@@ -9,6 +9,8 @@ use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+pub mod terminal_modes;
+
 /// Parses the daemon's startup idle timeout in seconds.
 pub fn parse_idle_timeout(value: Option<&std::ffi::OsStr>) -> Result<Duration, String> {
     let Some(value) = value else {
@@ -347,6 +349,8 @@ pub struct Frame {
 
 pub const FRAME_KIND_DATA: u8 = 0;
 pub const FRAME_KIND_CONTROL: u8 = 1;
+/// Standard error of a command when it does not go to the terminal.
+pub const FRAME_KIND_STDERR: u8 = 2;
 
 impl Frame {
     pub fn new(kind: u8, payload: Vec<u8>) -> Self {

@@ -1,20 +1,25 @@
 use bat::{
     get_endpoint_path, get_terminal_size, is_debug_enabled, parse_idle_timeout, read_frame, write_frame, Frame, pollfd, POLLIN,
-    SIGWINCH, SigAction, FRAME_KIND_DATA, FRAME_KIND_CONTROL, Termios, TCSANOW,
+    SIGWINCH, SigAction, FRAME_KIND_DATA, FRAME_KIND_CONTROL, FRAME_KIND_STDERR, Termios, TCSANOW,
     IGNBRK, BRKINT, PARMRK, ISTRIP, INLCR, IGNCR, ICRNL, IXON, OPOST, ECHO, ECHONL,
     ICANON, ISIG, IEXTEN, CSIZE, PARENB, CS8, VMIN, VTIME,
 };
+use bat::terminal_modes::TerminalModes;
 use std::io::Write;
 use std::os::unix::io::AsRawFd;
 use std::os::unix::net::UnixStream;
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::time::Duration;
 
+/// Input blocks that may be on their way to the session.
+const INPUT_WINDOW: usize = 8;
+
 static SIGNAL_PIPE: AtomicI32 = AtomicI32::new(-1);
 static STOP_FLAG: AtomicI32 = AtomicI32::new(0);
 
 struct TerminalRestorer {
     original_mode: Option<Termios>,
+    modes: TerminalModes,
 }
 
 impl TerminalRestorer {
@@ -23,7 +28,7 @@ impl TerminalRestorer {
     fn enter_raw_mode() -> Self {
         let mut termios = unsafe { std::mem::zeroed() };
         if unsafe { isatty(0) == 0 || isatty(1) == 0 || tcgetattr(0, &mut termios) != 0 } {
-            return Self { original_mode: None };
+            return Self { original_mode: None, modes: TerminalModes::default() };
         }
         let original_mode = Some(termios.clone());
         termios.c_iflag &= !(IGNBRK | BRKINT | PARMRK | ISTRIP | INLCR | IGNCR | ICRNL | IXON);
@@ -36,12 +41,19 @@ impl TerminalRestorer {
         if unsafe { tcsetattr(0, TCSANOW, &termios) } != 0 {
             eprintln!("Failed to enable raw terminal mode: {}", std::io::Error::last_os_error());
         }
-        Self { original_mode }
+        Self { original_mode, modes: TerminalModes::default() }
     }
 }
 
 impl Drop for TerminalRestorer {
     fn drop(&mut self) {
+        // A program that disappears cannot undo what it did to the terminal emulator.
+        let revert = self.modes.revert();
+        if !revert.is_empty() && unsafe { isatty(1) } != 0 {
+            let mut stdout = std::io::stdout();
+            let _ = stdout.write_all(revert.as_bytes());
+            let _ = stdout.flush();
+        }
         if let Some(old) = self.original_mode.take() {
             unsafe { tcsetattr(0, TCSANOW, &old) };
         }
@@ -56,8 +68,8 @@ extern "C" fn handle_sigwinch(_: i32) {
     }
 }
 
-extern "C" fn handle_stop(_: i32) {
-    STOP_FLAG.store(1, Ordering::SeqCst);
+extern "C" fn handle_stop(signal: i32) {
+    STOP_FLAG.store(signal, Ordering::SeqCst);
     let fd = SIGNAL_PIPE.load(Ordering::SeqCst);
     if fd >= 0 {
         let buf = [0u8; 1];
@@ -78,30 +90,38 @@ extern "C" {
     fn isatty(fd: i32) -> i32;
 }
 
+const HELP: &str = "\
+Usage: bat [--idle-timeout <SECONDS>] [-c <COMMAND> | -k <COMMAND> |
+           PROGRAM [ARGS]...]
+
+Without a command, bat starts an interactive shell, or reads commands from
+standard input when that is redirected.
+
+Command forms:
+  -c <COMMAND> [ARGS]...   Run a command string and exit; ARGS become $1, $2, ...
+  -k <COMMAND> [ARGS]...   Run a command string, then stay in the shell
+  PROGRAM [ARGS]...        Run one program with exactly these arguments
+
+The command language is currently that of `sh`; the batch interpreter is not
+implemented yet.
+
+Options:
+  --idle-timeout <SECONDS>  Daemon idle timeout, 0 to 604800; without a command
+                            only the running daemon is updated
+  -h, --help                Show this help
+  -v, --version             Show version information
+
+Environment:
+  BAT_IDLE_TIMEOUT_SECS     Idle timeout for a daemon that bat starts
+  BAT_RUNTIME_DIR           Directory with the daemon's socket and log
+  BAT_DEBUG                 Set to 1 for diagnostic messages
+
+The exit status is that of the command, or 128 plus the signal number when a
+signal ended the command or bat.
+";
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    
-    // Local help and version check
-    if args.len() > 1 {
-        match args[1].as_str() {
-            "-h" | "--help" | "/?" => {
-                println!("Usage: bat [OPTIONS] [COMMAND [ARGS]...]");
-                println!();
-                println!("Options:");
-                println!("  --idle-timeout <SECONDS>  Set the daemon idle timeout");
-                println!("  -h, --help                Show this help message");
-                println!("  -v, --version             Show version information");
-                println!();
-                println!("If no command is specified, starts an interactive session.");
-                std::process::exit(0);
-            }
-            "-v" | "--version" => {
-                println!("bat 0.1.0");
-                std::process::exit(0);
-            }
-            _ => {}
-        }
-    }
 
     let mut idle_timeout_update: Option<Duration> = None;
     let mut session_args: Vec<String> = Vec::new();
@@ -127,6 +147,19 @@ fn main() {
             index += 2;
     }
     session_args.extend_from_slice(&args[index..]);
+
+    // Help and version are answered locally, without a daemon.
+    match session_args.first().map(String::as_str) {
+        Some("-h" | "--help") => {
+            print!("{}", HELP);
+            std::process::exit(0);
+        }
+        Some("-v" | "--version") => {
+            println!("bat 0.1.0");
+            std::process::exit(0);
+        }
+        _ => {}
+    }
 
     let standalone_update = idle_timeout_update.is_some() && session_args.is_empty();
     let mut stream = match if standalone_update {
@@ -179,6 +212,8 @@ fn main() {
     }
 
     let is_tty = unsafe { isatty(0) } != 0;
+    let terminal = is_tty && unsafe { isatty(1) } != 0;
+    let stderr_tty = unsafe { isatty(2) } != 0;
     let debug = is_debug_enabled();
 
     let mut pipefds = [0i32; 2];
@@ -205,6 +240,9 @@ fn main() {
             let _ = write_frame(&mut stream, &Frame::new(FRAME_KIND_CONTROL, msg.into_bytes()));
         }
     }
+
+    let streams = format!("STREAMS {} {}", u8::from(terminal), u8::from(stderr_tty));
+    let _ = write_frame(&mut stream, &Frame::new(FRAME_KIND_CONTROL, streams.into_bytes()));
 
     if debug {
         eprintln!("[DEBUG] Sending invocation");
@@ -238,7 +276,7 @@ fn main() {
     }
     let _ = write_frame(&mut stream, &Frame::new(FRAME_KIND_CONTROL, invoke_payload));
 
-    let _restorer = TerminalRestorer::enter_raw_mode();
+    let mut restorer = TerminalRestorer::enter_raw_mode();
 
     let stdin_fd = 0;
     let mut poll_fds = [
@@ -259,12 +297,19 @@ fn main() {
         },
     ];
 
-    let mut buf = [0u8; 4096];
+    let mut buf = [0u8; 32 * 1024];
+    let mut stdin_open = true;
+    let mut unacknowledged = 0usize;
     loop {
-        if STOP_FLAG.load(Ordering::SeqCst) != 0 {
-            break;
+        let signal = STOP_FLAG.load(Ordering::SeqCst);
+        if signal != 0 {
+            // Closing the connection makes the daemon end the command.
+            drop(restorer);
+            std::process::exit(128 + signal);
         }
 
+        // Stop reading while the session is behind, so that we keep receiving output.
+        poll_fds[0].fd = if stdin_open && unacknowledged < INPUT_WINDOW { stdin_fd } else { -1 };
         let res = unsafe { poll(poll_fds.as_mut_ptr(), 3, -1) };
         if res < 0 {
             if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
@@ -284,19 +329,43 @@ fn main() {
                         let msg = String::from_utf8_lossy(&frame.payload);
                         if let Some(code) = msg.strip_prefix("EXIT_STATUS ") {
                             let code: i32 = code.parse().unwrap_or(0);
-                            drop(_restorer);
+                            drop(restorer);
                             std::process::exit(code);
                         } else if let Some(error) = msg.strip_prefix("ERROR ") {
-                            drop(_restorer);
+                            drop(restorer);
                             eprintln!("Session error: {}", error);
                             std::process::exit(1);
+                        } else if msg == "STDIN_ACK" {
+                            unacknowledged = unacknowledged.saturating_sub(1);
                         }
                     } else {
-                        let _ = std::io::stdout().write_all(&frame.payload);
-                        let _ = std::io::stdout().flush();
+                        let written = if frame.kind == FRAME_KIND_STDERR {
+                            if stderr_tty {
+                                restorer.modes.observe(&frame.payload);
+                            }
+                            std::io::stderr().write_all(&frame.payload)
+                        } else {
+                            restorer.modes.observe(&frame.payload);
+                            let mut stdout = std::io::stdout();
+                            stdout.write_all(&frame.payload).and_then(|()| stdout.flush())
+                        };
+                        if let Err(error) = written {
+                            // Leaving ends the command, as a closed pipe does in a shell.
+                            drop(restorer);
+                            if error.kind() == std::io::ErrorKind::BrokenPipe {
+                                std::process::exit(128 + 13);
+                            }
+                            eprintln!("bat: failed to write output: {}", error);
+                            std::process::exit(1);
+                        }
                     }
                 }
-                Err(_) => break, // EOF or error
+                // The session always reports EXIT_STATUS or ERROR before closing normally.
+                Err(_) => {
+                    drop(restorer);
+                    eprintln!("bat: the connection to the session was lost");
+                    std::process::exit(1);
+                }
             }
         }
 
@@ -311,21 +380,19 @@ fn main() {
             }
         }
 
-        if poll_fds[0].revents & POLLIN != 0 {
+        // A closed pipe reports only POLLHUP.
+        if poll_fds[0].revents != 0 {
             // Not std::io::stdin(): its buffer can hold bytes that poll() no longer reports.
             let n = unsafe { libc_read(stdin_fd, buf.as_mut_ptr(), buf.len()) };
-            if n == 0 {
-                // Send EOF to session? For now just keep going?
-                // Actually, if stdin is closed, we might want to tell the session.
-                // But for now let's just stop polling stdin.
-                poll_fds[0].fd = -1;
-            } else if n > 0 {
+            if n > 0 {
                 if debug {
                     eprintln!("[DEBUG] Send data frame: size={}", n);
                 }
                 let _ = write_frame(&mut stream, &Frame::new(FRAME_KIND_DATA, buf[..n as usize].to_vec()));
-            } else if std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
-                break;
+                unacknowledged += 1;
+            } else if n == 0 || std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
+                let _ = write_frame(&mut stream, &Frame::new(FRAME_KIND_CONTROL, b"STDIN_EOF".to_vec()));
+                stdin_open = false;
             }
         }
     }
