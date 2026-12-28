@@ -1,0 +1,40 @@
+# Major step 8: command catalogue and utilities
+
+Aim for the broadest feasible Windows 95 / MS-DOS 7 command coverage, without
+claiming an unverified list is complete or confusing later Windows commands
+with historical ones. The [research policy](../05-compatibility-and-sources.md)
+requires version-specific documentation, tests and original summaries.
+
+Prioritize the MS-DOS 6.22 command subset indicated by the
+[PCjs distribution and boot disk listings](https://www.pcjs.org/software/pcx86/sys/dos/microsoft/6.22/),
+plus its interpreter's internal commands, using each command's Windows 95
+feature set as the first implementation target. Later commands and modern
+CMD extensions follow this subset. This prioritization does not remove the
+broader compatibility goals or establish that every DOS 6.22 utility was
+installed in Windows 95.
+
+## Testable steps
+
+- [Pin and inventory the historical baseline](01-historical-inventory.md)
+- [Internal command families](02-internal-commands.md)
+- [External command families](03-external-commands.md)
+- [Modern CMD extensions](04-modern-extensions.md)
+- [Command documentation and help](05-command-documentation.md)
+- [DOS command files and host invocation](06-host-invocable-files.md)
+- [Hardware and destructive operations](07-platform-dependent-commands.md)
+- [Microsoft command-list assessment](08-microsoft-command-list.md)
+- [Open Windows-to-host compatibility decisions](09-open-compatibility-decisions.md)
+- [Native command files and optional prefix](11-native-prefixed-modules.md)
+- [TASKLIST and host process visibility](12-tasklist-process-visibility.md)
+
+The [managed command design](10-managed-command-files.md) is historical
+research, not an implementation step; the implementation is Rust.
+
+The [candidate catalogue](command-catalogue.md) records initial research
+leads; it is not a verified Windows 95 installation manifest.
+The [DOS 6.22 executable inventory](dos-622-executable-inventory.md)
+records every requested file-extension match in the PCjs disk listings and
+links exact-name entries in the Microsoft index.
+Original [command help drafts](help/README.md) can be written in advance.
+See the [Windows 95 reference observations](windows-95-reference-observations.md)
+for the commands examined so far.

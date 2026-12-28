@@ -1,0 +1,34 @@
+# Command help drafts
+
+These are original English help and reference notes, based on the cited
+documentation, not transcripts of Microsoft command output. Each page labels
+its reference version and separates observed Windows 95 help from historical
+research leads and modern Windows CMD documentation. No product command has
+been implemented merely because it appears here.
+
+The PCjs MS-DOS 6.22 listings are the first-priority research subset. Each
+command requires its own historical reference check and explicit profile
+differences before any DOS-specific help is published. Draft options are
+reference targets, not claims that the product implements them; unsupported
+capabilities must eventually be indicated in product help.
+
+- [COPY](copy.md)
+- [DIR](dir.md)
+- [DEL / ERASE](del.md)
+- [REN / RENAME](ren.md)
+- [ATTRIB](attrib.md)
+- [MOVE](move.md)
+- [CALL](call.md)
+- [FOR](for.md)
+- [IF](if.md)
+- [GOTO](goto.md)
+- [SHIFT](shift.md)
+- [CHOICE](choice.md)
+- [XCOPY](xcopy.md)
+- [FIND](find.md)
+- [FC](fc.md)
+- [SUBST](subst.md)
+- [SORT](sort.md)
+- [MORE](more.md)
+- [CHCP](chcp.md)
+- [COMMAND and CMD](command.md)
