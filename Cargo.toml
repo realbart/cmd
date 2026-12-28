@@ -1,0 +1,18 @@
+[package]
+name = "bat"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+
+[[bin]]
+name = "bat"
+path = "src/bin/bat.rs"
+
+[[bin]]
+name = "batd"
+path = "src/bin/batd.rs"
+
+[[bin]]
+name = "bat-session"
+path = "src/bin/session.rs"

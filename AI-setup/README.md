@@ -34,6 +34,10 @@ een onafhankelijke back-up op een ander medium.
 Downloads nemen meerdere gigabytes in beslag; tijdens het downloaden wordt
 de projectmap niet gemount. Voor CPU-only gebruik je `start cpu`. Bij
 GPU-fouten schakelt het script niet stilzwijgend over.
+De agentimage bevat ripgrep voor offline zoeken. Voor elke run controleert het
+script die zoekfunctie zonder netwerk; bouw de image opnieuw met `prepare`
+als die controle mislukt. Met Ctrl+C stopt de huidige agentsessie en ruimt
+het script de bijbehorende containers op.
 
 Losse onderdelen zijn beschikbaar als `install gpu|cpu`, `prepare` en
 `run gpu|cpu`. Let op: bij `run` moet je zelf vooraf een back-up maken.
@@ -50,8 +54,11 @@ Losse onderdelen zijn beschikbaar als `install gpu|cpu`, `prepare` en
   Maak geen vertrouwelijke gegevens onderdeel van de projectmap.
 - De agent mag zonder vragen werken binnen deze omgeving. De opdracht vraagt
   om één kleine stap, begrensde tests, regressie en voortgangsregistratie in
-  [PROGRESS.md](../PROGRESS.md). Daarin noteert hij vóór het werk de gekozen
-  stap als bezig en daarna het resultaat. Na een voortgangsmelding start het
+  [PROGRESS.md](../PROGRESS.md). Eerst legt hij de basis van het Rust-project,
+  daarna die van client en server, met vroegtijdige integratietests voor
+  interactieve shells; commando's komen later aan bod. In het voortgangsbestand
+  noteert hij vóór het werk de gekozen stap als bezig en daarna het resultaat.
+  Na een voortgangsmelding start het
   script een nieuwe container en OpenCode-sessie met een leeg tijdelijk HOME;
   die leest het voortgangsbestand opnieuw. Het script controleert of dat
   bestand is gewijzigd, niet of de inhoud klopt. Bij een blokkade, ontbrekende
@@ -76,10 +83,12 @@ Losse onderdelen zijn beschikbaar als `install gpu|cpu`, `prepare` en
   deze machine niet binnen de geheugenlimiet; daarom gebruikt deze setup
   **16k context**, onder de aanbeveling. Grote taken of gesprekken kunnen
   daardoor mislukken of belangrijke context verliezen. Qwen3 4B is bovendien
-  klein en zwak voor complexe autonome softwareontwikkeling. De standaard
-  thinking-modus staat uit om lange wachttijden te beperken; ook dat kan
-  de kwaliteit verminderen. Het model gebruikt op deze machine zowel GPU
-  als CPU. De geheugenlimieten zijn geen
+  klein en zwak voor complexe autonome softwareontwikkeling. Hoewel de
+  configuratie `reasoningEffort: none` aanvraagt, is waargenomen dat het
+  model toch lang redeneert en toolaanroepen niet betrouwbaar uitvoert.
+  Een eenvoudige schrijfactie is apart getest, maar een proef met de eerste
+  volledige projectstap is mislukt. Het model
+  gebruikt op deze machine zowel GPU als CPU. De geheugenlimieten zijn geen
   garantie tegen alle hinder voor
   andere gebruikers. De run start niet wanneer minder dan 6 GiB RAM
   beschikbaar is; dit is een veiligheidsmarge, geen garantie dat het model
@@ -92,7 +101,7 @@ Losse onderdelen zijn beschikbaar als `install gpu|cpu`, `prepare` en
   externe aanbieder kunnen sturen en kosten maken; gebruik hem niet met
   vertrouwelijke code. Deze lokale setup laat geen cloudtoegang toe.
 
-Podman, NVIDIA CDI, GPU-inferentie met 16k context en één OpenCode-toolaanroep
-in een tijdelijke testomgeving zijn op deze machine gecontroleerd. De
-volledige ontwikkelrun is nog niet end-to-end getest. Alleen `install` en
-`start` wijzigen hostpakketten.
+Podman, NVIDIA CDI, GPU-inferentie met 16k context en offline zoeken zijn op
+deze machine gecontroleerd. Een recente proef met een bestandsschrijftool
+voltooide niet betrouwbaar; de volledige ontwikkelrun is nog niet end-to-end
+geverifieerd. Alleen `install` en `start` wijzigen hostpakketten.

@@ -9,6 +9,7 @@ model=qwen3:4b
 volume=bat-ai-ollama-models
 server_id=
 agent_cidfile=
+agent_runner_pid=
 session_dir=
 key_dir=
 progress_dir=
@@ -51,13 +52,18 @@ start_progress() {
 }
 
 cleanup() {
+    trap '' INT TERM
     local id
     if [[ -n $progress_pid ]]; then
         progress "Tijdelijke containers en bestanden opruimen" ||
             echo "Waarschuwing: opruimstatus niet bijgewerkt." >&2
     fi
+    if [[ -n $agent_runner_pid ]]; then
+        kill -TERM "$agent_runner_pid" 2>/dev/null || true
+        wait "$agent_runner_pid" 2>/dev/null || true
+    fi
     if [[ -n $agent_cidfile && -s $agent_cidfile ]]; then
-        read -r id < "$agent_cidfile"
+        id=$(< "$agent_cidfile")
         timeout --kill-after=5s 30s podman rm -f "$id" >/dev/null ||
             echo "Waarschuwing: agentcontainer niet opgeruimd: $id" >&2
     fi
@@ -90,6 +96,8 @@ cleanup() {
     fi
 }
 trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 install_host() {
     progress "Hostvereisten controleren"
@@ -235,12 +243,24 @@ wait_server() {
     fail "Ollama werd niet binnen circa 60 seconden bereikbaar."
 }
 
+verify_agent_image() {
+    progress "Offline zoekfunctie in agentimage controleren"
+    if ! timeout --kill-after=5s 60s podman run --rm --network none \
+        --userns=keep-id --user "$(id -u):$(id -g)" \
+        --tmpfs /tmp:rw,nosuid,nodev,size=16m -e HOME=/tmp/home \
+        --entrypoint sh "$image" -c \
+        'mkdir -p "$HOME"; cd "$HOME"; printf "test\n" > search-test.txt; opencode debug rg files | grep -Fx search-test.txt'; then
+        fail "Offline zoekfunctie ontbreekt of werkt niet; voer eerst prepare uit."
+    fi
+}
+
 prepare() {
     progress "Voorbereiding controleren"
     require_engine
     progress "Agentimage bouwen"
     echo "Agentimage bouwen (dit downloadt publieke bouwafhankelijkheden)..."
     timeout --kill-after=30s 1h podman build -t "$image" -f "$dir/Containerfile" "$dir"
+    verify_agent_image
     progress "Ollama-image downloaden"
     echo "Ollama-image en model downloaden; er wordt geen projectmap gemount."
     timeout --kill-after=30s 1h podman pull "$ollama_image"
@@ -276,6 +296,7 @@ run_agent() {
     ((available_kib >= 6 * 1024 * 1024)) ||
         fail "Minder dan 6 GiB RAM beschikbaar; sluit programma's en probeer opnieuw."
     timeout --kill-after=5s 30s podman image exists "$image" || fail "Agentimage ontbreekt; voer eerst prepare uit."
+    verify_agent_image
     timeout --kill-after=5s 30s podman image exists "$ollama_image" || fail "Ollama-image ontbreekt; voer eerst prepare uit."
     timeout --kill-after=5s 30s podman volume exists "$volume" || fail "Modelvolume ontbreekt; voer eerst prepare uit."
 
@@ -330,7 +351,7 @@ run_agent() {
             fail "PROGRESS.md ontbreekt of is geen gewoon bestand."
         progress_before=$(sha256sum < "$project/PROGRESS.md")
         progress "Agentsessie $step: één stap; de exacte interne actie is niet zichtbaar"
-        if timeout --kill-after=30s "${remaining}s" podman run --cidfile "$agent_cidfile" \
+        timeout --kill-after=30s "${remaining}s" podman run --cidfile "$agent_cidfile" \
                 --network "container:$server_id" --userns=keep-id \
                 --user "$(id -u):$(id -g)" --cap-drop=ALL \
                 --security-opt=no-new-privileges --memory=3g --memory-swap=3g \
@@ -340,15 +361,19 @@ run_agent() {
                 -v "$project:/workspace:rw" -v "$dir:/config:ro" \
                 -v "$session_dir/handoff:/run/bat-step:rw" \
                 --workdir /workspace "$image" \
-                sh -c 'mkdir -p "$HOME" "$CARGO_HOME"; exec opencode run --auto --title bat-agent "$(cat /config/prompt.txt)"'; then
+                sh -c 'mkdir -p "$HOME" "$CARGO_HOME"; exec opencode run --auto --title bat-agent "$(cat /config/prompt.txt)"' &
+        agent_runner_pid=$!
+        if wait "$agent_runner_pid"; then
             :
         else
             exit_status=$?
+            agent_runner_pid=
             fail "Agentsessie $step is mislukt of verlopen (exitcode $exit_status); er volgt geen nieuwe sessie."
         fi
+        agent_runner_pid=
 
         [[ -s $agent_cidfile ]] || fail "Agentsessie $step heeft geen container-ID vastgelegd."
-        read -r id < "$agent_cidfile"
+        id=$(< "$agent_cidfile")
         timeout --kill-after=5s 30s podman rm -f "$id" >/dev/null ||
             fail "Agentsessie $step kon niet worden opgeruimd: $id"
         rm -f -- "$agent_cidfile"

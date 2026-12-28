@@ -22,6 +22,9 @@ case $1 in
     info) echo true ;;
     run)
         case " $* " in
+            *" opencode debug rg files "*)
+                [[ ${MOCK_SEARCH_FAIL:-0} != 1 ]] || exit 1
+                ;;
             *" -d "*) echo mock-server ;;
             *" --cidfile "*)
                 handoff=
@@ -35,7 +38,7 @@ case $1 in
                 [[ -n $handoff ]] || { echo "Missing handoff mount" >&2; exit 1; }
                 [[ -n $project ]] || { echo "Missing project mount" >&2; exit 1; }
                 while [[ $1 != --cidfile ]]; do shift; done
-                printf 'mock-agent\n' > "$2"
+                printf 'mock-agent' > "$2"
                 sleep "${MOCK_AGENT_DELAY:-0}"
                 result=STOP
                 if [[ -n ${MOCK_AGENT_SEQUENCE:-} ]]; then
@@ -109,6 +112,7 @@ grep -q -- '--network container:mock-server' "$MOCK_LOG"
 grep -q -- '--device nvidia.com/gpu=all' "$MOCK_LOG"
 grep -q -- 'OLLAMA_CONTEXT_LENGTH=16384' "$MOCK_LOG"
 grep -q -- '--title' "$MOCK_LOG"
+grep -q -- 'opencode\\ debug\\ rg\\ files' "$MOCK_LOG"
 python3 - "$tmp/project/AI-setup/opencode.json" <<'PY'
 import json
 import sys
@@ -122,6 +126,14 @@ PY
 backups=("$XDG_STATE_HOME"/bat-ai/backups/*.tar.gz)
 [[ ${#backups[@]} == 1 && -f ${backups[0]} ]]
 tar -tzf "${backups[0]}" | grep -q '^project/AI-setup/setup.sh$'
+
+: > "$MOCK_LOG"
+if MOCK_SEARCH_FAIL=1 bash "$script" run cpu > "$tmp/search-error.log" 2>&1; then
+    echo "An unavailable offline search tool was accepted" >&2
+    exit 1
+fi
+grep -q 'Offline zoekfunctie ontbreekt of werkt niet' "$tmp/search-error.log"
+! grep -q -- '--cidfile' "$MOCK_LOG"
 
 : > "$MOCK_LOG"
 if MOCK_PROCESSOR='100% CPU' bash "$script" run gpu > "$tmp/cpu.log" 2>&1; then
@@ -154,7 +166,7 @@ grep -q 'Minder dan 6 GiB RAM beschikbaar' "$tmp/memory.log"
 MOCK_AGENT_SEQUENCE=CONTINUE,CONTINUE,STOP bash "$script" run cpu > "$tmp/multiple.log" 2>&1
 [[ $(grep -c -- '--cidfile' "$MOCK_LOG") == 3 ]]
 [[ $(grep -c '^rm -f mock-agent ' "$MOCK_LOG") == 3 ]]
-[[ $(grep -c -- '--tmpfs' "$MOCK_LOG") == 3 ]]
+[[ $(grep -c -- 'size=2g' "$MOCK_LOG") == 3 ]]
 grep -q 'Agentsessie 2 heeft voortgang gemeld' "$tmp/multiple.log"
 grep -q 'Agentsessie 3 meldt dat geen volgende stap klaarstaat' "$tmp/multiple.log"
 rm -f -- "$MOCK_SEQUENCE_STATE"
@@ -203,6 +215,49 @@ grep -q 'Tijdelijke containers en bestanden opruimen' "$tmp/interrupted.log"
 grep -q -- '--cidfile' "$MOCK_LOG"
 grep -q '^rm -f mock-agent ' "$MOCK_LOG"
 grep -q '^rm -f mock-server ' "$MOCK_LOG"
+rm -f -- "$MOCK_SEQUENCE_STATE"
+
+: > "$MOCK_LOG"
+python3 - "$script" "$tmp/sigint.log" <<'PY'
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+import time
+
+script, output = sys.argv[1:]
+env = dict(os.environ, MOCK_AGENT_DELAY="20")
+with open(output, "w", encoding="utf-8") as log:
+    process = subprocess.Popen(
+        ["bash", script, "run", "cpu"],
+        stdout=log,
+        stderr=subprocess.STDOUT,
+        env=env,
+        start_new_session=True,
+    )
+    try:
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            if "--cidfile" in Path(env["MOCK_LOG"]).read_text():
+                break
+            if process.poll() is not None:
+                raise AssertionError(f"Setup exited early: {process.returncode}")
+            time.sleep(0.05)
+        else:
+            raise AssertionError("Agent did not start")
+        os.kill(process.pid, signal.SIGINT)
+        assert process.wait(timeout=15) == 130
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait()
+log = Path(env["MOCK_LOG"]).read_text()
+assert "rm -f mock-agent " in log
+assert "rm -f mock-server " in log
+assert "Tijdelijke containers en bestanden opruimen" in Path(output).read_text()
+PY
+
 if compgen -G "$TMPDIR/bat-ai-progress.*" >/dev/null; then
     echo "A progress directory was left behind" >&2
     exit 1

@@ -1,6 +1,7 @@
 FROM docker.io/library/node:22-bookworm AS node
 FROM docker.io/library/rust:1-bookworm
 
+RUN apt-get update && apt-get install -y --no-install-recommends ripgrep
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 COPY --from=node /usr/local/lib/node_modules/ /usr/local/lib/node_modules/
 RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
