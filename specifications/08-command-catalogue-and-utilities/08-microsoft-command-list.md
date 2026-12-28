@@ -1,7 +1,8 @@
 # Microsoft command-list assessment
 
 Use the complete [Microsoft Windows commands index](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/windows-commands)
-as a source for the compatibility inventory, including listed subcommands.
+as the ultimate functional target and compatibility inventory, including
+listed subcommands.
 It describes modern Windows and Windows Server features as well as common
 shell commands; it is not a Windows 95 command list.
 
@@ -43,7 +44,7 @@ entry-by-entry assessment:
 - Each entry is assessed individually against its command documentation,
   not merely assigned a family-level decision. For ambiguous mappings,
   present concrete alternatives and ask the user before finalizing behavior.
-- Preserve the separately labeled DOS 7 historical target; current Microsoft
-  documentation does not establish historical availability.
+- Preserve separately labeled historical evidence and profiles; current
+  Microsoft documentation does not establish historical availability.
 - Link each approved behavior to a testable step and record explicit
   differences, errors and platform limitations.

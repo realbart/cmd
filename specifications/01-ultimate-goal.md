@@ -8,15 +8,23 @@ behaves like the Windows command prompt and executes Windows batch files.
 The same product is also intended to run on macOS and Windows. Daemons,
 sessions, virtual paths, utilities and other architecture are means to this
 goal, not replacements for interactive and batch compatibility.
-The primary historical coverage target is the MS-DOS 7 command set shipped
-with Windows 95, as completely as practical; Windows `cmd.exe` batch
-compatibility is also required. These are different interpreters: differences
-must be researched, recorded and tested rather than silently conflated.
+The ultimate functional reference is Microsoft's
+[Windows Commands documentation](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/windows-commands),
+including current Windows `cmd.exe` batch behavior. DOS and Windows 95 are
+prioritized intermediate milestones, not the final limit on functionality.
+Differences between their interpreters must be researched, recorded and
+tested rather than silently conflated.
 
-Prioritize compatibility with older scripts: first implement the MS-DOS 6.22
-command subset with the corresponding Windows 95 feature set. Research and
-prioritize additional commands and later CMD extensions afterward; do not
-silently assume that modern extensions existed in Windows 95.
+Prioritize compatibility with older scripts: first implement the commands
+also present in MS-DOS 6.22, and within those commands first implement the
+arguments, flags and behaviors also present in MS-DOS 6.22. Next prioritize
+the additional commands and flags present in Windows 95, then the remaining
+modern Windows commands and flags. These priorities reflect the importance
+of older scripts. Default behavior follows the Microsoft Windows
+documentation where applicable; historical availability determines
+priority, not an assumption that all versions behave identically. Research
+DOS- or Windows 95-only items separately and keep conflicting legacy
+behavior in an explicit compatibility profile.
 
 Examples, as invoked from the host:
 

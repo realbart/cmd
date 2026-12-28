@@ -1,6 +1,6 @@
 # MORE
 
-**Priority:** DOS 6.22 subset, Windows 95 behavior. **Status:** Research draft;
+**Priority:** DOS 6.22 subset; default target: modern Windows. **Status:** Research draft;
 not implemented. Windows 95 help returned to the prompt.
 
 Display input a screen at a time and wait for a key before continuing.

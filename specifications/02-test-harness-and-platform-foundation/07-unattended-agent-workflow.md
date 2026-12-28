@@ -15,16 +15,21 @@ or create Windows/macOS machines by itself.
    testable steps, prerequisite platform access, the selected Rust design and
    reference evidence. Use small independently verifiable increments rather
    than assuming the directory order is a complete dependency graph.
-2. Persist state in the project workflow's chosen durable store: step ID,
+2. Persist state in [PROGRESS.md](../../PROGRESS.md): step ID,
    dependencies, status, changes, exact verification commands, platform,
    results, artifacts, open decisions and next action. Checkpoint before
    expensive operations and after every completed step. A resumed agent
-   inspects actual files and evidence; it does not trust a status flag alone.
-3. Implement a ready step; encode each of its acceptance criteria as a
+   inspects    actual files and evidence; it does not trust a status flag alone.
+   Record the selected step as in progress, with its specification and
+   planned checks, before modifying other project files.
+3. Start each step in a new agent session with a clean context window. Read
+   the durable progress and relevant evidence, then implement exactly one
+   ready step. Encode each of its acceptance criteria as a
    reproducible bounded test or explicit evidence check before marking it
    complete. Run those checks and the relevant regression tests after every
    step, then continue automatically on success. Run affected integration
-   and reference tests. Every test, operation that may block,
+   tests; reference-machine tests are deferred for the current phase.
+   Every test, operation that may block,
    readiness check and cleanup has an explicit deadline. For hard deadlines
    run tests in disposable isolated processes and terminate only their
    identified process trees. Capture reproducible diagnostics on failure.
@@ -34,11 +39,16 @@ or create Windows/macOS machines by itself.
    passed. Do not fake fixtures, weaken acceptance or silently skip failing
    checks to advance.
 5. At milestones, run the applicable broader regression suite and retain an
-   auditable record of known limitations. First deliver the Linux DOS
-   compatibility milestone, then complete the required native Windows and
-   macOS matrix. Final cross-platform completion requires defined end-to-end
-   acceptance on all required platforms. Never declare completion solely
-   because all locally runnable steps passed.
+   auditable record of known limitations. Prioritize Linux coverage of the
+   DOS-present commands and flags, followed by Windows 95 additions and the
+   remaining modern Windows target. Complete the required native Windows and
+   macOS matrix as well. Final cross-platform completion requires defined
+   end-to-end acceptance on all required platforms. Never declare completion
+   solely because all locally runnable steps passed.
+
+For individual commands and flags, use the detailed
+[research, test, implementation and rollback loop](../08-command-catalogue-and-utilities/13-command-flag-workflow.md),
+including its maximum of three implementation attempts per item.
 
 ## Execution and authorization prerequisites
 
@@ -79,3 +89,5 @@ or create Windows/macOS machines by itself.
   does not produce a false pass and does not prevent independent work.
 - A multi-step dry run advances through at least three dependent steps with
   no routine prompt, records tests and artifacts, and reports final state.
+- The dry run starts each step with a new agent session, without resuming
+  the preceding conversation. A missing or invalid handoff stops the loop.

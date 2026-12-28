@@ -1,6 +1,6 @@
 # GOTO
 
-**Priority:** DOS 6.22 subset, Windows 95 behavior. **Status:** Research draft;
+**Priority:** DOS 6.22 subset; default target: modern Windows. **Status:** Research draft;
 not implemented. The Windows 95 help screen has been observed, but label
 resolution behavior needs direct tests.
 

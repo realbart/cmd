@@ -1,6 +1,6 @@
 # SUBST
 
-**Priority:** DOS 6.22 subset, Windows 95 behavior. **Status:** Research draft;
+**Priority:** DOS 6.22 subset; default target: modern Windows. **Status:** Research draft;
 not implemented. Windows 95 help lists `/D`.
 
 Associate a drive letter with a path, list substitutions, or remove one.

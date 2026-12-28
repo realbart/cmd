@@ -1,5 +1,9 @@
 # DOS reference testing
 
+**Deferred:** For the current implementation phase, use documentation and
+additional public research instead. No emulator or reference VM is required.
+This step describes optional future differential testing.
+
 Use separate, version-pinned reference environments; a DOS 6.22 result does
 not establish Windows 95/MS-DOS 7 or modern Windows CMD behavior.
 

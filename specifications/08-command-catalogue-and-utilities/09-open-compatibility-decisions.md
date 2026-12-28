@@ -41,7 +41,8 @@ below are decision leads, not a support inventory.
    commonly uses UTF-8 while DOS/Windows scripts can use legacy encodings.
    Proposal: define separate batch-file, console and redirected-stream
    encodings, with explicit defaults and conversion errors; investigate OEM
-   code pages and `CHCP` against reference systems before deciding.
+   code pages and `CHCP` using version-appropriate documentation before
+   deciding.
 8. **Native Windows:** Decide for each external command whether the product
    uses its own implementation or can delegate to the native Windows tool;
    internal commands remain product implementations. Delegation can change

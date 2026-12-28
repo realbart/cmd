@@ -8,25 +8,38 @@ lifetime, shared mappings, and details of `GOTO`, expansion and `SETLOCAL`.
 The current user requirements take precedence: fresh Linux root `A:`, shared
 daemon mappings and configurable idle shutdown.
 
-The historical baseline is **Windows 95 / MS-DOS 7**. The precise release,
-language and installed components must be pinned before declaring the
-command inventory complete. Record each command's provenance, executable
-classification, supported versions and availability on that reference
-installation. Some utilities depend on hardware, drivers, privileged system
-state or a specific filesystem and cannot safely be implemented by a generic
-host equivalent.
+The ultimate functional reference is the
+[Microsoft Windows Commands index](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/windows-commands)
+and the relevant command pages. Record the source date, applicable Windows
+version and per-command evidence. The separate historical baseline is
+**Windows 95 / MS-DOS 7**; pin its release, locale and installed components
+when using it as a reference. Some utilities depend on hardware, drivers,
+privileged system state or a specific filesystem and cannot safely be
+implemented by a generic host equivalent.
 
-The first implementation priority is commands in the MS-DOS 6.22 subset with
-their Windows 95 features. DOS 6.22 documentation is useful for discovering
-the subset and differences, but is not sufficient proof of Windows 95
-behavior. Extra Windows 95 and modern CMD commands follow in later work.
+The first implementation priority is commands present in MS-DOS 6.22,
+limited initially to their DOS 6.22 arguments, flags and corresponding basic
+behaviors. Next prioritize additional commands and flags present in Windows
+95, followed by the remaining modern Windows features. Default behavior
+follows current Microsoft documentation when applicable; historical
+availability establishes priority, not modern semantics. Research historical
+items not documented for current Windows separately and use an explicit
+compatibility profile when their behavior conflicts with the modern default.
 
-Modern Windows CMD behavior is a second, explicitly labeled compatibility
-target. In a conflict, do not claim that both behaviors are identical:
-document the difference and select an explicit profile or obtain a decision.
-Use differential tests against a legally obtained Windows 95/DOS reference
-where feasible and modern Windows `cmd.exe` for its own profile. Do not copy
-proprietary binaries or documentation into this project.
+Modern Windows CMD behavior is the default target. In a conflict with DOS or
+Windows 95, do not claim that both behaviors are identical: document the
+difference and use a separate explicit legacy profile when needed. For now,
+research version-appropriate documentation rather than running emulator or
+reference-machine experiments. Search for additional public sources when
+needed. Gemini may suggest leads when separately configured, but verify its
+claims against the cited documentation; it is not itself a behavioral
+reference. Send only public command, option and version information to
+external research services, never project code or secrets. If documentation
+does not resolve a behavior, mark that behavior blocked.
+
+Native modern Windows `cmd.exe` and legally obtained DOS/Windows 95 systems
+remain possible later references; their results are version-specific. Do not
+copy proprietary binaries or documentation into this project.
 
 An example of why this matters: the older plans describe interactive
 `SETLOCAL` as effective, while current Microsoft documentation says it has no

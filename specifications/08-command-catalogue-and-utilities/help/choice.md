@@ -1,6 +1,6 @@
 # CHOICE
 
-**Priority:** DOS 6.22 subset, Windows 95 behavior. **Status:** Research draft;
+**Priority:** DOS 6.22 subset; default target: modern Windows. **Status:** Research draft;
 not implemented. The Windows 95 help screen lists `/C`, `/N`, `/S` and `/T`;
 their actual input and status behavior needs testing.
 

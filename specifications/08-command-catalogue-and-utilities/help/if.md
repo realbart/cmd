@@ -1,6 +1,6 @@
 # IF
 
-**Priority:** DOS 6.22 subset, Windows 95 behavior. **Status:** Research draft;
+**Priority:** DOS 6.22 subset; default target: modern Windows. **Status:** Research draft;
 not implemented. The Windows 95 help screen has been observed; behavior is
 not yet independently verified.
 
@@ -15,8 +15,9 @@ IF [NOT] ERRORLEVEL number command
 
 The modern reference defines `ERRORLEVEL n` as at least `n`, rather than
 exactly `n`. Verify this and string case, quoting, missing operands and
-parsing against Windows 95. Modern `ELSE`, `DEFINED`, comparison operators
-and `/I` are not assumed to be available in the initial profile.
+parsing against modern Windows; use Windows 95 to establish historical
+availability and differences. Modern `ELSE`, `DEFINED`, comparison
+operators and `/I` must not be assumed to have existed in DOS.
 
 Sources: [DOS-era IF](https://www.easydos.com/if.html),
 [modern IF](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/if),

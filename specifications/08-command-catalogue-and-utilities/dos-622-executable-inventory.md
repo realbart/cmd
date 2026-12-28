@@ -13,8 +13,10 @@ Installers, resident programs, graphical utilities and helpers are included
 because they match the requested extensions. `.EX_` and `.CO_` are recorded
 as listed, not presented as directly runnable installed files. A basename may
 have several listed variants; installed names, dependencies, availability and
-Windows 95 behavior still need research. The target is the corresponding
-Windows 95 feature set, not unverified DOS 6.22 behavior.
+Windows 95 behavior still need research. For each confirmed DOS command,
+its DOS 6.22 arguments and flags have first priority; their default behavior
+follows current Microsoft Windows documentation where applicable. Legacy
+behavior must not be inferred from modern documentation or vice versa.
 
 The Microsoft column links **exact-name entries** in the
 [Windows commands index](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/windows-commands)

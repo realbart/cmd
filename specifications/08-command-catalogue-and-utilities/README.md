@@ -1,17 +1,19 @@
 # Major step 8: command catalogue and utilities
 
-Aim for the broadest feasible Windows 95 / MS-DOS 7 command coverage, without
-claiming an unverified list is complete or confusing later Windows commands
-with historical ones. The [research policy](../05-compatibility-and-sources.md)
-requires version-specific documentation, tests and original summaries.
+Use the Microsoft Windows Commands catalogue as the ultimate functional
+target, without claiming an unverified list is complete or confusing modern
+Windows commands with historical ones. The
+[research policy](../05-compatibility-and-sources.md) requires
+version-specific documentation, tests and original summaries.
 
 Prioritize the MS-DOS 6.22 command subset indicated by the
 [PCjs distribution and boot disk listings](https://www.pcjs.org/software/pcx86/sys/dos/microsoft/6.22/),
-plus its interpreter's internal commands, using each command's Windows 95
-feature set as the first implementation target. Later commands and modern
-CMD extensions follow this subset. This prioritization does not remove the
-broader compatibility goals or establish that every DOS 6.22 utility was
-installed in Windows 95.
+plus its interpreter's internal commands. Within these commands, implement
+the arguments, flags and basic behaviors also present in MS-DOS 6.22 first,
+using current Microsoft-documented behavior where applicable. Next prioritize
+additional Windows 95 commands and flags, then remaining modern Windows
+features. This prioritization does not remove the broader compatibility
+goals or establish that every DOS 6.22 utility was installed in Windows 95.
 
 ## Testable steps
 
@@ -26,6 +28,7 @@ installed in Windows 95.
 - [Open Windows-to-host compatibility decisions](09-open-compatibility-decisions.md)
 - [Native command files and misuse diagnostics](11-native-prefixed-modules.md)
 - [TASKLIST and host process visibility](12-tasklist-process-visibility.md)
+- [Unattended command and flag workflow](13-command-flag-workflow.md)
 
 The [managed command design](10-managed-command-files.md) is historical
 research, not an implementation step; the implementation is Rust.

@@ -6,11 +6,14 @@ its reference version and separates observed Windows 95 help from historical
 research leads and modern Windows CMD documentation. No product command has
 been implemented merely because it appears here.
 
-The PCjs MS-DOS 6.22 listings are the first-priority research subset. Each
-command requires its own historical reference check and explicit profile
-differences before any DOS-specific help is published. Draft options are
-reference targets, not claims that the product implements them; unsupported
-capabilities must eventually be indicated in product help.
+The PCjs MS-DOS 6.22 listings are the first-priority research subset. Within
+commands present in DOS 6.22, its arguments and flags are implemented before
+later-only options, followed by Windows 95 additions. The Microsoft Windows
+Commands pages are the ultimate reference for default behavior. Each command
+requires historical reference checks and explicit profile differences before
+any DOS-specific help is published.
+Draft options are reference targets, not claims that the product implements
+them; unsupported capabilities must eventually be indicated in product help.
 
 - [COPY](copy.md)
 - [DIR](dir.md)

@@ -1,6 +1,6 @@
 # SORT
 
-**Priority:** DOS 6.22 subset, Windows 95 behavior. **Status:** Research draft;
+**Priority:** DOS 6.22 subset; default target: modern Windows. **Status:** Research draft;
 not implemented. Windows 95 help lists `/R`; column syntax remains to be
 checked on the reference.
 

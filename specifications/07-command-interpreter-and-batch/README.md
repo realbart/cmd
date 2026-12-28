@@ -1,8 +1,10 @@
 # Major step 7: command interpreter and batch
 
-Implement the product's interpreter for interactive and batch use.
-Separate the pinned DOS 7 profile from explicitly documented modern CMD
-extensions, and validate both against their own reference systems.
+Implement the product's interpreter for interactive and batch use, with
+modern Windows CMD behavior as the ultimate default. Keep historical DOS and
+Windows 95 differences separately labeled and validate each implemented
+profile against version-appropriate documentation. Reference-system
+experiments are deferred for the current phase.
 
 ## Testable steps
 

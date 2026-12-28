@@ -21,6 +21,11 @@ Het script gebruikt `sudo -A`; bij een gewone terminal is mogelijk een
 geconfigureerde `SUDO_ASKPASS` nodig. Voer het script zelf niet uit met sudo.
 De NVIDIA-driver moet al werken.
 
+Het script meldt bij elke fase wat het doet en herhaalt de huidige fase
+iedere 30 seconden. Tijdens de agentrun kan het script niet zien welke
+interne stap het model uitvoert; de melding bewijst alleen dat de run nog
+niet is afgelopen, niet dat die voortgang maakt.
+
 De veiligheidskopie bevat de volledige projectmap inclusief `.git` en staat
 onder `${XDG_STATE_HOME:-$HOME/.local/state}/bat-ai/backups/`. Ze beschermt
 tegen wijzigingen door de container, maar niet tegen schijfschade: bewaar ook
@@ -44,15 +49,29 @@ Losse onderdelen zijn beschikbaar als `install gpu|cpu`, `prepare` en
   beide containers een netwerknamespace zonder externe netwerkverbinding.
   Maak geen vertrouwelijke gegevens onderdeel van de projectmap.
 - De agent mag zonder vragen werken binnen deze omgeving. De opdracht vraagt
-  om kleine stappen, begrensde tests, regressie en voortgangsregistratie.
-  Een run stopt na maximaal 12 uur. **Dit is nog geen bewezen meerdaagse
-  autonome workflow**: automatische hervatting na herstart, onafhankelijke
-  verificatie van acceptatiecriteria en de regressiematrix moeten nog
-  gebouwd en getest worden. Controleer voortgang en resultaten zelf.
+  om één kleine stap, begrensde tests, regressie en voortgangsregistratie in
+  [PROGRESS.md](../PROGRESS.md). Daarin noteert hij vóór het werk de gekozen
+  stap als bezig en daarna het resultaat. Na een voortgangsmelding start het
+  script een nieuwe container en OpenCode-sessie met een leeg tijdelijk HOME;
+  die leest het voortgangsbestand opnieuw. Het script controleert of dat
+  bestand is gewijzigd, niet of de inhoud klopt. Bij een blokkade, ontbrekende
+  of ongeldige overdracht, fout of timeout stopt het script. Maximaal 100
+  sessies, één uur per sessie en 12 uur per run. De overdracht is een melding
+  van het model, geen onafhankelijke verificatie. **Dit is nog geen bewezen
+  meerdaagse autonome workflow**:
+  automatische hervatting na herstart, onafhankelijke verificatie van
+  acceptatiecriteria en de regressiematrix moeten nog gebouwd en getest
+  worden. Controleer voortgang en resultaten zelf.
 - Zonder internet kan Cargo ontbrekende crates niet downloaden. Alleen
   reeds aanwezige afhankelijkheden werken; afhankelijkheden veilig
   vooraf beschikbaar maken is nog niet ingericht. Windows- en macOS-tests
   zijn evenmin ingericht.
+- De opdracht schrijft nu documentatieonderzoek voor, met eventueel
+  zoekmachines en Gemini als hulpbron. **Webzoeken en Gemini zijn nog niet
+  aangesloten**: de agent heeft geen internet en moet afhankelijk werk
+  voorlopig blokkeren. Gemini-antwoorden zijn geen bewijs zonder controle
+  van de oorspronkelijke documentatie. Emulators en referentie-VM's zijn
+  voor deze fase uitgesteld.
 - Ollama adviseert minimaal 64k context voor coding-agents. Dat paste op
   deze machine niet binnen de geheugenlimiet; daarom gebruikt deze setup
   **16k context**, onder de aanbeveling. Grote taken of gesprekken kunnen
@@ -73,6 +92,7 @@ Losse onderdelen zijn beschikbaar als `install gpu|cpu`, `prepare` en
   externe aanbieder kunnen sturen en kosten maken; gebruik hem niet met
   vertrouwelijke code. Deze lokale setup laat geen cloudtoegang toe.
 
-Podman, NVIDIA CDI, GPU-zichtbaarheid en een modeltest met 16k context zijn
-op deze machine gecontroleerd. De volledige agentrun is nog niet end-to-end
-getest. Alleen `install` en `start` wijzigen hostpakketten.
+Podman, NVIDIA CDI, GPU-inferentie met 16k context en één OpenCode-toolaanroep
+in een tijdelijke testomgeving zijn op deze machine gecontroleerd. De
+volledige ontwikkelrun is nog niet end-to-end getest. Alleen `install` en
+`start` wijzigen hostpakketten.

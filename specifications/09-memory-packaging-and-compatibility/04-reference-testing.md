@@ -1,5 +1,9 @@
 # Reference-based compatibility
 
+**Deferred:** The current phase relies on documentation and additional public
+research; reference-machine access is not a prerequisite for implementing a
+documented behavior. Keep the following as a possible later validation step.
+
 **Result:** Build a differential test corpus against the pinned Windows 95
 reference and a separate modern Windows CMD reference. Store original test
 fixtures and normalized expected observations without distributing

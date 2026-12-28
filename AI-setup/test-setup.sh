@@ -4,11 +4,14 @@ set -Eeuo pipefail
 dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
-mkdir -p "$tmp/bin" "$tmp/project" "$tmp/state"
+mkdir -p "$tmp/bin" "$tmp/project" "$tmp/state" "$tmp/worktmp"
 cp -R "$dir" "$tmp/project/AI-setup"
+printf 'Initial test progress\n' > "$tmp/project/PROGRESS.md"
 export MOCK_LOG=$tmp/podman.log
+export MOCK_SEQUENCE_STATE=$tmp/sequence-count
 export PATH="$tmp/bin:$PATH"
 export XDG_STATE_HOME=$tmp/state
+export TMPDIR=$tmp/worktmp
 
 cat > "$tmp/bin/podman" <<'MOCK'
 #!/usr/bin/env bash
@@ -21,8 +24,32 @@ case $1 in
         case " $* " in
             *" -d "*) echo mock-server ;;
             *" --cidfile "*)
+                handoff=
+                project=
+                for arg in "$@"; do
+                    case $arg in
+                        *:/run/bat-step:rw) handoff=${arg%:/run/bat-step:rw} ;;
+                        *:/workspace:rw) project=${arg%:/workspace:rw} ;;
+                    esac
+                done
+                [[ -n $handoff ]] || { echo "Missing handoff mount" >&2; exit 1; }
+                [[ -n $project ]] || { echo "Missing project mount" >&2; exit 1; }
                 while [[ $1 != --cidfile ]]; do shift; done
                 printf 'mock-agent\n' > "$2"
+                sleep "${MOCK_AGENT_DELAY:-0}"
+                result=STOP
+                if [[ -n ${MOCK_AGENT_SEQUENCE:-} ]]; then
+                    count=0
+                    [[ ! -f $MOCK_SEQUENCE_STATE ]] || read -r count < "$MOCK_SEQUENCE_STATE"
+                    IFS=, read -ra results <<< "$MOCK_AGENT_SEQUENCE"
+                    [[ $count -lt ${#results[@]} ]] || { echo "Unexpected agent run" >&2; exit 1; }
+                    result=${results[$count]}
+                    printf '%s\n' "$((count + 1))" > "$MOCK_SEQUENCE_STATE"
+                fi
+                if [[ $result == CONTINUE && ${MOCK_NO_PROGRESS:-0} != 1 ]]; then
+                    printf 'Mock step %s\n' "${count:-0}" >> "$project/PROGRESS.md"
+                fi
+                [[ $result == MISSING ]] || printf '%s\n' "$result" > "$handoff/status"
                 ;;
         esac
         ;;
@@ -81,6 +108,7 @@ grep -q -- '--network none' "$MOCK_LOG"
 grep -q -- '--network container:mock-server' "$MOCK_LOG"
 grep -q -- '--device nvidia.com/gpu=all' "$MOCK_LOG"
 grep -q -- 'OLLAMA_CONTEXT_LENGTH=16384' "$MOCK_LOG"
+grep -q -- '--title' "$MOCK_LOG"
 python3 - "$tmp/project/AI-setup/opencode.json" <<'PY'
 import json
 import sys
@@ -121,5 +149,63 @@ if MOCK_AVAILABLE_KIB=1000000 bash "$script" run cpu > "$tmp/memory.log" 2>&1; t
 fi
 grep -q 'Minder dan 6 GiB RAM beschikbaar' "$tmp/memory.log"
 ! grep -q '^run ' "$MOCK_LOG"
+
+: > "$MOCK_LOG"
+MOCK_AGENT_SEQUENCE=CONTINUE,CONTINUE,STOP bash "$script" run cpu > "$tmp/multiple.log" 2>&1
+[[ $(grep -c -- '--cidfile' "$MOCK_LOG") == 3 ]]
+[[ $(grep -c '^rm -f mock-agent ' "$MOCK_LOG") == 3 ]]
+[[ $(grep -c -- '--tmpfs' "$MOCK_LOG") == 3 ]]
+grep -q 'Agentsessie 2 heeft voortgang gemeld' "$tmp/multiple.log"
+grep -q 'Agentsessie 3 meldt dat geen volgende stap klaarstaat' "$tmp/multiple.log"
+rm -f -- "$MOCK_SEQUENCE_STATE"
+
+: > "$MOCK_LOG"
+if MOCK_AGENT_SEQUENCE=CONTINUE,STOP MOCK_NO_PROGRESS=1 \
+    bash "$script" run cpu > "$tmp/no-progress.log" 2>&1; then
+    echo "An unchanged progress record was accepted" >&2
+    exit 1
+fi
+[[ $(grep -c -- '--cidfile' "$MOCK_LOG") == 1 ]]
+grep -q 'PROGRESS.md is niet bijgewerkt' "$tmp/no-progress.log"
+rm -f -- "$MOCK_SEQUENCE_STATE"
+
+for result in MISSING INVALID BLOCKED; do
+    : > "$MOCK_LOG"
+    if MOCK_AGENT_SEQUENCE=$result bash "$script" run cpu > "$tmp/handoff-$result.log" 2>&1; then
+        echo "Invalid or blocked handoff $result was accepted" >&2
+        exit 1
+    fi
+    [[ $(grep -c -- '--cidfile' "$MOCK_LOG") == 1 ]]
+    grep -q '^rm -f mock-agent ' "$MOCK_LOG"
+    grep -q '^rm -f mock-server ' "$MOCK_LOG"
+    rm -f -- "$MOCK_SEQUENCE_STATE"
+done
+grep -q 'geen geldige overdrachtsstatus' "$tmp/handoff-MISSING.log"
+grep -q 'ongeldige overdrachtsstatus' "$tmp/handoff-INVALID.log"
+grep -q 'meldt een blokkade' "$tmp/handoff-BLOCKED.log"
+
+timeout --kill-after=5s 45s env MOCK_AGENT_DELAY=32 \
+    bash "$script" run cpu > "$tmp/progress.log" 2>&1
+grep -q 'Bezig: Lokaal model testen' "$tmp/progress.log"
+grep -q 'Bezig: Agentsessie 1: één stap; de exacte interne actie is niet zichtbaar' "$tmp/progress.log"
+grep -q '^Nog bezig: Agentsessie 1: één stap; de exacte interne actie is niet zichtbaar' "$tmp/progress.log"
+
+: > "$MOCK_LOG"
+if timeout --kill-after=5s 3s env MOCK_AGENT_DELAY=20 \
+    bash "$script" run cpu > "$tmp/interrupted.log" 2>&1; then
+    echo "The interrupted run unexpectedly succeeded" >&2
+    exit 1
+else
+    status=$?
+    [[ $status == 124 ]] || { echo "Unexpected interruption status: $status" >&2; exit 1; }
+fi
+grep -q 'Tijdelijke containers en bestanden opruimen' "$tmp/interrupted.log"
+grep -q -- '--cidfile' "$MOCK_LOG"
+grep -q '^rm -f mock-agent ' "$MOCK_LOG"
+grep -q '^rm -f mock-server ' "$MOCK_LOG"
+if compgen -G "$TMPDIR/bat-ai-progress.*" >/dev/null; then
+    echo "A progress directory was left behind" >&2
+    exit 1
+fi
 
 echo "Setup tests passed (mocked Podman; no real GPU or containers tested)."

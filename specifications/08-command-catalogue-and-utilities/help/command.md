@@ -2,8 +2,10 @@
 
 ## Scope and evidence
 
-The initial compatibility priority is the DOS 6.22 command subset with
-Windows 95 behavior. The product's `cmd` remains its own interpreter;
+The initial implementation priority is the DOS 6.22 command subset and its
+DOS 6.22 arguments and flags. The default functional target is modern
+Windows behavior where documented; historical behavior is separate.
+The product's `cmd` remains its own interpreter;
 the Windows 95 reference instead uses `COMMAND.COM`. This document separates
 the historical processor, the product interface and modern Windows `cmd.exe`.
 No implementation is implied.
@@ -74,7 +76,8 @@ with `/P`. Client disconnection or daemon shutdown can still end that
 interpreter; `/P` does not keep the daemon alive after the last client
 disconnects or override the configured idle shutdown. This decision does not
 yet specify `/P` interactions with `/C`, `/K`, batch control flow or nested
-interpreters; verify those against the reference before finalizing them.
+interpreters; verify those against version-appropriate documentation before
+finalizing them.
 
 ## Modern CMD reference
 
@@ -96,11 +99,11 @@ Windows 95 merely because the same letter appears. For example, modern
   quoting and metacharacters, batch paths and arguments, nested environment
   isolation, exit status, interaction with redirection and interrupts, and
   return to the correct parent context.
-- Test numeric boundaries, `/P` dependencies, `/Y` stepping, and
-  unsupported or profile-specific options separately against the reference
-  before calling them compatible. Include Linux, Windows and macOS product
-  tests; the Windows 95 emulator is a reference, not a substitute for native
-  platform tests.
+- Test numeric boundaries, `/P` dependencies, `/Y` stepping, and unsupported
+  or profile-specific options separately against documented expectations.
+  Include Linux, Windows and macOS product tests. Windows 95 reference
+  experiments are deferred and are not a substitute for native platform
+  tests.
 - Test that `EXIT` leaves a `/P` interpreter usable, that disconnect or
   daemon shutdown can terminate it, and that after the last client disconnects
   the daemon exits after its configured idle period. Bound all waits and

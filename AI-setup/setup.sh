@@ -11,11 +11,51 @@ server_id=
 agent_cidfile=
 session_dir=
 key_dir=
+progress_dir=
+progress_pid=
 
 fail() { printf 'Fout: %s\n' "$*" >&2; exit 1; }
 
+progress() {
+    printf '%s\n' "$1" > "$progress_dir/phase.next"
+    mv -f -- "$progress_dir/phase.next" "$progress_dir/phase"
+    printf 'Bezig: %s\n' "$1" >&2
+}
+
+start_progress() {
+    progress_dir=$(mktemp -d "${TMPDIR:-/tmp}/bat-ai-progress.XXXXXXXX")
+    mkfifo -- "$progress_dir/stop"
+    exec {progress_fd}<>"$progress_dir/stop"
+    progress "Setup starten"
+    local progress_parent=$BASHPID
+    (
+        exec {progress_fd}>&-
+        exec {progress_read_fd}<"$progress_dir/stop"
+        while :; do
+            kill -0 "$progress_parent" 2>/dev/null || break
+            if IFS= read -r -t 30 -u "$progress_read_fd" _; then
+                break
+            else
+                status=$?
+                ((status == 1)) && break
+                if ((status <= 128)); then
+                    echo "Fout: voortgangskanaal onverwacht gesloten." >&2
+                    exit 1
+                fi
+            fi
+            IFS= read -r phase < "$progress_dir/phase"
+            printf 'Nog bezig: %s\n' "$phase" >&2
+        done
+    ) &
+    progress_pid=$!
+}
+
 cleanup() {
     local id
+    if [[ -n $progress_pid ]]; then
+        progress "Tijdelijke containers en bestanden opruimen" ||
+            echo "Waarschuwing: opruimstatus niet bijgewerkt." >&2
+    fi
     if [[ -n $agent_cidfile && -s $agent_cidfile ]]; then
         read -r id < "$agent_cidfile"
         timeout --kill-after=5s 30s podman rm -f "$id" >/dev/null ||
@@ -26,6 +66,9 @@ cleanup() {
             echo "Waarschuwing: Ollama-container niet opgeruimd: $server_id" >&2
     fi
     if [[ -n $session_dir ]]; then
+        rm -f -- "$session_dir/handoff/status"
+        rmdir -- "$session_dir/handoff" ||
+            echo "Waarschuwing: overdrachtsmap niet opgeruimd: $session_dir/handoff" >&2
         rm -f -- "$session_dir/agent.cid"
         rmdir -- "$session_dir" || echo "Waarschuwing: tijdelijke map niet opgeruimd: $session_dir" >&2
     fi
@@ -34,10 +77,22 @@ cleanup() {
             "$key_dir/pubring.kbx" "$key_dir/trustdb.gpg" "$key_dir/pubring.kbx~"
         rmdir -- "$key_dir" || echo "Waarschuwing: tijdelijke sleutelmap niet opgeruimd: $key_dir" >&2
     fi
+    if [[ -n $progress_pid ]]; then
+        printf 'stop\n' >&"$progress_fd" ||
+            echo "Waarschuwing: voortgangsmelder niet bereikbaar." >&2
+        wait "$progress_pid" ||
+            echo "Waarschuwing: voortgangsmelder is onverwacht gestopt." >&2
+        exec {progress_fd}>&-
+    fi
+    if [[ -n $progress_dir ]]; then
+        rm -f -- "$progress_dir/phase" "$progress_dir/phase.next" "$progress_dir/stop"
+        rmdir -- "$progress_dir" || echo "Waarschuwing: voortgangsmap niet opgeruimd: $progress_dir" >&2
+    fi
 }
 trap cleanup EXIT
 
 install_host() {
+    progress "Hostvereisten controleren"
     local mode=$1
     [[ $mode == gpu || $mode == cpu ]] || fail "Kies expliciet: gpu of cpu."
     [[ $(id -u) != 0 ]] || fail "Start dit script als gewone gebruiker, niet met sudo."
@@ -59,6 +114,7 @@ install_host() {
     if ((${#packages[@]})); then
         echo "Systeeminstallatie nodig: ${packages[*]}. Dit wijzigt pakketten voor alle gebruikers."
         echo "sudo kan eenmalig om autorisatie vragen."
+        progress "Pakketlijsten vernieuwen; sudo-autorisatie kan nodig zijn"
         timeout --kill-after=10s 10m sudo -A apt-get update
         if [[ $mode == gpu ]] && ! command -v nvidia-ctk >/dev/null; then
             local candidate
@@ -68,16 +124,21 @@ install_host() {
                 command -v gpg >/dev/null || prerequisites+=(gnupg)
                 [[ -r /etc/ssl/certs/ca-certificates.crt ]] || prerequisites+=(ca-certificates)
                 if ((${#prerequisites[@]})); then
+                    progress "Vereiste installatiehulpmiddelen installeren"
                     timeout --kill-after=30s 30m sudo -A env DEBIAN_FRONTEND=noninteractive \
                         apt-get install --no-remove -y "${prerequisites[@]}"
                 fi
+                progress "NVIDIA-pakketbron configureren"
                 configure_nvidia_repository
+                progress "Pakketlijsten met NVIDIA-bron vernieuwen"
                 timeout --kill-after=10s 10m sudo -A apt-get update
             fi
         fi
+        progress "Hostpakketten installeren"
         timeout --kill-after=30s 30m sudo -A env DEBIAN_FRONTEND=noninteractive \
             apt-get install --no-remove -y "${packages[@]}"
     fi
+    progress "Rootless Podman en NVIDIA-configuratie controleren"
     require_engine
     if [[ $mode == gpu ]]; then
         command -v nvidia-ctk >/dev/null || fail "NVIDIA Container Toolkit is niet beschikbaar na installatie."
@@ -89,6 +150,7 @@ install_host() {
             [[ ! -e /var/run/cdi/nvidia.yaml && ! -e /etc/cdi/nvidia.yaml ]] ||
                 fail "Een bestaande NVIDIA CDI-configuratie bevat geen nvidia.com/gpu=all; controleer deze handmatig."
             echo "NVIDIA CDI-configuratie genereren in /var/run/cdi/nvidia.yaml."
+            progress "NVIDIA CDI-configuratie genereren"
             timeout --kill-after=5s 30s sudo -A install -d -m 755 /var/run/cdi
             timeout --kill-after=5s 30s sudo -A nvidia-ctk cdi generate --output=/var/run/cdi/nvidia.yaml
             devices=$(timeout --kill-after=5s 30s nvidia-ctk cdi list 2>&1) ||
@@ -137,6 +199,7 @@ configure_nvidia_repository() {
 }
 
 backup_project() {
+    progress "Lokale veiligheidskopie van de projectmap maken"
     local state_root=${XDG_STATE_HOME:-$HOME/.local/state}
     local backup_dir archive
     backup_dir=$(realpath -m -- "$state_root/bat-ai/backups")
@@ -173,11 +236,15 @@ wait_server() {
 }
 
 prepare() {
+    progress "Voorbereiding controleren"
     require_engine
+    progress "Agentimage bouwen"
     echo "Agentimage bouwen (dit downloadt publieke bouwafhankelijkheden)..."
     timeout --kill-after=30s 1h podman build -t "$image" -f "$dir/Containerfile" "$dir"
+    progress "Ollama-image downloaden"
     echo "Ollama-image en model downloaden; er wordt geen projectmap gemount."
     timeout --kill-after=30s 1h podman pull "$ollama_image"
+    progress "Modelvolume en Ollama-downloadcontainer voorbereiden"
     local volume_status
     if timeout --kill-after=5s 30s podman volume exists "$volume"; then
         :
@@ -188,14 +255,18 @@ prepare() {
     fi
     server_id=$(timeout --kill-after=10s 90s podman run -d --network pasta --cap-drop=ALL \
         --security-opt=no-new-privileges -v "$volume:/root/.ollama" "$ollama_image")
+    progress "Wachten tot de Ollama-downloadcontainer bereikbaar is"
     wait_server
+    progress "Lokaal model downloaden of controleren"
     timeout --kill-after=30s 2h podman exec "$server_id" ollama pull "$model"
+    progress "Ollama-downloadcontainer opruimen"
     timeout --kill-after=5s 30s podman rm -f "$server_id" >/dev/null
     server_id=
     echo "Voorbereiding voltooid. Start met: bash AI-setup/setup.sh run gpu"
 }
 
 run_agent() {
+    progress "Agentvereisten en beschikbaar geheugen controleren"
     local mode=${1:-}
     [[ $mode == gpu || $mode == cpu ]] || fail "Kies expliciet: run gpu of run cpu."
     require_engine
@@ -211,6 +282,7 @@ run_agent() {
     local -a gpu_args=()
     if [[ $mode == gpu ]]; then
         gpu_args=(--device nvidia.com/gpu=all --security-opt=label=disable)
+        progress "NVIDIA-toegang in een container controleren"
         echo "NVIDIA-toegang in een container controleren..."
         timeout --kill-after=10s 60s podman run --rm --network none "${gpu_args[@]}" \
             --entrypoint nvidia-smi "$ollama_image" ||
@@ -219,13 +291,17 @@ run_agent() {
 
     session_dir=$(mktemp -d "${TMPDIR:-/tmp}/bat-ai.XXXXXXXX")
     agent_cidfile=$session_dir/agent.cid
+    mkdir -- "$session_dir/handoff"
+    progress "Lokale Ollama-container starten"
     server_id=$(timeout --kill-after=10s 90s podman run -d --network none --cap-drop=ALL \
         --security-opt=no-new-privileges "${gpu_args[@]}" \
         --memory=6g --memory-swap=6g \
         -e OLLAMA_CONTEXT_LENGTH=16384 -e OLLAMA_NUM_PARALLEL=1 \
         -v "$volume:/root/.ollama" "$ollama_image")
+    progress "Wachten tot de lokale Ollama-container bereikbaar is"
     wait_server
 
+    progress "Lokaal model testen"
     echo "Lokaal model testen met 16384 tokens context; dit kan enkele minuten duren..."
     echo "Dit is minder dan Ollama voor coding-agents aanbeveelt."
     if ! timeout --kill-after=30s 20m podman exec "$server_id" \
@@ -235,26 +311,72 @@ run_agent() {
         fail "Modeltest mislukt; controleer bovenstaande diagnostiek en beschikbaar geheugen."
     fi
     if [[ $mode == gpu ]]; then
+        progress "Controleren of het model de GPU gebruikt"
         local processors
         processors=$(timeout 30s podman exec "$server_id" ollama ps)
         printf '%s\n' "$processors"
         [[ $processors == *GPU* ]] || fail "Model draait niet aantoonbaar op de GPU."
     fi
 
-    echo "Agent start zonder internet; maximumduur 12 uur."
+    echo "Agent start zonder internet; maximaal 100 stappen en 12 uur per run."
     echo "De agent kan ALLES in $project aanpassen. Maak vooraf een externe back-up."
-    timeout --kill-after=30s 12h podman run --cidfile "$agent_cidfile" \
-        --network "container:$server_id" --userns=keep-id \
-        --user "$(id -u):$(id -g)" --cap-drop=ALL \
-        --security-opt=no-new-privileges --memory=3g --memory-swap=3g \
-        --pids-limit=512 --tmpfs /tmp:rw,nosuid,nodev,size=2g \
-        -e HOME=/tmp/home -e CARGO_HOME=/tmp/cargo \
-        -e OPENCODE_CONFIG=/config/opencode.json \
-        -v "$project:/workspace:rw" -v "$dir:/config:ro" \
-        --workdir /workspace "$image" \
-        sh -c 'mkdir -p "$HOME" "$CARGO_HOME"; exec opencode run --auto --title bat-agent "$(cat /config/prompt.txt)"'
+    local deadline=$((SECONDS + 12 * 60 * 60))
+    local step remaining id status status_size exit_status progress_before progress_after
+    for ((step = 1; step <= 100; step++)); do
+        remaining=$((deadline - SECONDS))
+        ((remaining > 0)) || fail "De maximale duur van 12 uur is bereikt."
+        ((remaining > 3600)) && remaining=3600
+        [[ -f $project/PROGRESS.md && ! -L $project/PROGRESS.md ]] ||
+            fail "PROGRESS.md ontbreekt of is geen gewoon bestand."
+        progress_before=$(sha256sum < "$project/PROGRESS.md")
+        progress "Agentsessie $step: één stap; de exacte interne actie is niet zichtbaar"
+        if timeout --kill-after=30s "${remaining}s" podman run --cidfile "$agent_cidfile" \
+                --network "container:$server_id" --userns=keep-id \
+                --user "$(id -u):$(id -g)" --cap-drop=ALL \
+                --security-opt=no-new-privileges --memory=3g --memory-swap=3g \
+                --pids-limit=512 --tmpfs /tmp:rw,nosuid,nodev,size=2g \
+                -e HOME=/tmp/home -e CARGO_HOME=/tmp/cargo \
+                -e OPENCODE_CONFIG=/config/opencode.json \
+                -v "$project:/workspace:rw" -v "$dir:/config:ro" \
+                -v "$session_dir/handoff:/run/bat-step:rw" \
+                --workdir /workspace "$image" \
+                sh -c 'mkdir -p "$HOME" "$CARGO_HOME"; exec opencode run --auto --title bat-agent "$(cat /config/prompt.txt)"'; then
+            :
+        else
+            exit_status=$?
+            fail "Agentsessie $step is mislukt of verlopen (exitcode $exit_status); er volgt geen nieuwe sessie."
+        fi
+
+        [[ -s $agent_cidfile ]] || fail "Agentsessie $step heeft geen container-ID vastgelegd."
+        read -r id < "$agent_cidfile"
+        timeout --kill-after=5s 30s podman rm -f "$id" >/dev/null ||
+            fail "Agentsessie $step kon niet worden opgeruimd: $id"
+        rm -f -- "$agent_cidfile"
+
+        [[ -f $session_dir/handoff/status && ! -L $session_dir/handoff/status ]] ||
+            fail "Agentsessie $step heeft geen geldige overdrachtsstatus vastgelegd."
+        status_size=$(wc -c < "$session_dir/handoff/status")
+        ((status_size <= 16)) || fail "Overdrachtsstatus van agentsessie $step is te groot."
+        status=$(< "$session_dir/handoff/status")
+        rm -f -- "$session_dir/handoff/status"
+        case $status in
+            CONTINUE)
+                [[ -f $project/PROGRESS.md && ! -L $project/PROGRESS.md ]] ||
+                    fail "PROGRESS.md ontbreekt of is geen gewoon bestand na agentsessie $step."
+                progress_after=$(sha256sum < "$project/PROGRESS.md")
+                [[ $progress_after != "$progress_before" ]] ||
+                    fail "PROGRESS.md is niet bijgewerkt door agentsessie $step; er volgt geen nieuwe sessie."
+                echo "Agentsessie $step heeft voortgang gemeld; nieuwe sessie starten."
+                ;;
+            STOP) echo "Agentsessie $step meldt dat geen volgende stap klaarstaat."; return ;;
+            BLOCKED) fail "Agentsessie $step meldt een blokkade; controleer het voortgangsverslag." ;;
+            *) fail "Agentsessie $step heeft een ongeldige overdrachtsstatus." ;;
+        esac
+    done
+    fail "De limiet van 100 agentsessies is bereikt; controleer het voortgangsverslag."
 }
 
+start_progress
 case ${1:-} in
     start)
         [[ $# == 2 ]] || fail "Gebruik: start gpu|cpu"
