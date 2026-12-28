@@ -1,26 +1,48 @@
 use bat::{
-    get_endpoint_path, get_terminal_size, read_frame, write_frame, Frame, pollfd, POLLIN,
+    get_endpoint_path, get_terminal_size, is_debug_enabled, parse_idle_timeout, read_frame, write_frame, Frame, pollfd, POLLIN,
     SIGWINCH, SigAction, FRAME_KIND_DATA, FRAME_KIND_CONTROL, Termios, TCSANOW,
     IGNBRK, BRKINT, PARMRK, ISTRIP, INLCR, IGNCR, ICRNL, IXON, OPOST, ECHO, ECHONL,
     ICANON, ISIG, IEXTEN, CSIZE, PARENB, CS8, VMIN, VTIME,
 };
-use std::io::{Read, Write};
+use std::io::Write;
 use std::os::unix::io::AsRawFd;
 use std::os::unix::net::UnixStream;
 use std::sync::atomic::{AtomicI32, Ordering};
-use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 static SIGNAL_PIPE: AtomicI32 = AtomicI32::new(-1);
 static STOP_FLAG: AtomicI32 = AtomicI32::new(0);
 
 struct TerminalRestorer {
-    original_mode: Arc<Mutex<Option<Termios>>>,
+    original_mode: Option<Termios>,
+}
+
+impl TerminalRestorer {
+    // The session's PTY does all line editing, echo and signals, so this terminal
+    // must pass every byte through unchanged, including replies such as ESC[row;colR.
+    fn enter_raw_mode() -> Self {
+        let mut termios = unsafe { std::mem::zeroed() };
+        if unsafe { isatty(0) == 0 || isatty(1) == 0 || tcgetattr(0, &mut termios) != 0 } {
+            return Self { original_mode: None };
+        }
+        let original_mode = Some(termios.clone());
+        termios.c_iflag &= !(IGNBRK | BRKINT | PARMRK | ISTRIP | INLCR | IGNCR | ICRNL | IXON);
+        termios.c_oflag &= !OPOST;
+        termios.c_lflag &= !(ECHO | ECHONL | ICANON | ISIG | IEXTEN);
+        termios.c_cflag &= !(CSIZE | PARENB);
+        termios.c_cflag |= CS8;
+        termios.c_cc[VMIN] = 1;
+        termios.c_cc[VTIME] = 0;
+        if unsafe { tcsetattr(0, TCSANOW, &termios) } != 0 {
+            eprintln!("Failed to enable raw terminal mode: {}", std::io::Error::last_os_error());
+        }
+        Self { original_mode }
+    }
 }
 
 impl Drop for TerminalRestorer {
     fn drop(&mut self) {
-        let mut orig = self.original_mode.lock().unwrap();
-        if let Some(old) = orig.take() {
+        if let Some(old) = self.original_mode.take() {
             unsafe { tcsetattr(0, TCSANOW, &old) };
         }
     }
@@ -58,9 +80,106 @@ extern "C" {
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    let mut stream = connect_to_daemon().expect("Failed to connect to or start daemon");
+    
+    // Local help and version check
+    if args.len() > 1 {
+        match args[1].as_str() {
+            "-h" | "--help" | "/?" => {
+                println!("Usage: bat [OPTIONS] [COMMAND [ARGS]...]");
+                println!();
+                println!("Options:");
+                println!("  --idle-timeout <SECONDS>  Set the daemon idle timeout");
+                println!("  -h, --help                Show this help message");
+                println!("  -v, --version             Show version information");
+                println!();
+                println!("If no command is specified, starts an interactive session.");
+                std::process::exit(0);
+            }
+            "-v" | "--version" => {
+                println!("bat 0.1.0");
+                std::process::exit(0);
+            }
+            _ => {}
+        }
+    }
+
+    let mut idle_timeout_update: Option<Duration> = None;
+    let mut session_args: Vec<String> = Vec::new();
+    let mut index = 1;
+    while index < args.len() && args[index] == "--idle-timeout" {
+            let value = args.get(index + 1).ok_or_else(|| {
+                "BAT_IDLE_TIMEOUT_SECS must be ASCII decimal seconds from 0 to 604800"
+            });
+            let value = match value {
+                Ok(value) => value,
+                Err(error) => {
+                    eprintln!("{}", error);
+                    std::process::exit(1);
+                }
+            };
+            match parse_idle_timeout(Some(std::ffi::OsStr::new(value))) {
+                Ok(timeout) => idle_timeout_update = Some(timeout),
+                Err(error) => {
+                    eprintln!("{}", error);
+                    std::process::exit(1);
+                }
+            }
+            index += 2;
+    }
+    session_args.extend_from_slice(&args[index..]);
+
+    let standalone_update = idle_timeout_update.is_some() && session_args.is_empty();
+    let mut stream = match if standalone_update {
+        connect_existing_daemon()
+    } else {
+        connect_to_daemon()
+    } {
+        Ok(stream) => stream,
+        Err(error) => {
+            eprintln!("Failed to connect to or start daemon: {}", error);
+            std::process::exit(1);
+        }
+    };
+
+    if let Some(timeout) = idle_timeout_update {
+        let seconds = timeout.as_secs();
+        let mode = if standalone_update { "CONTROL" } else { "SESSION" };
+        let msg = format!("SET_IDLE_TIMEOUT {} {}", mode, seconds);
+        if let Err(error) = stream.set_read_timeout(Some(Duration::from_secs(5))) {
+            eprintln!("Failed to configure idle timeout request: {}", error);
+            std::process::exit(1);
+        }
+        if let Err(error) = write_frame(
+            &mut stream,
+            &Frame::new(FRAME_KIND_CONTROL, msg.into_bytes()),
+        ) {
+            eprintln!("Failed to apply idle timeout: {}", error);
+            std::process::exit(1);
+        }
+        match read_frame(&mut stream) {
+            Ok(frame) if frame.kind == FRAME_KIND_CONTROL
+                && String::from_utf8_lossy(&frame.payload).trim() == "IDLE_TIMEOUT_OK" => {}
+            Ok(frame) => {
+                let msg = String::from_utf8_lossy(&frame.payload);
+                eprintln!("Failed to apply idle timeout: {}", msg);
+                std::process::exit(1);
+            }
+            Err(error) => {
+                eprintln!("Failed to apply idle timeout: {}", error);
+                std::process::exit(1);
+            }
+        }
+        if standalone_update {
+            std::process::exit(0);
+        }
+        if let Err(error) = stream.set_read_timeout(None) {
+            eprintln!("Failed to configure session connection: {}", error);
+            std::process::exit(1);
+        }
+    }
 
     let is_tty = unsafe { isatty(0) } != 0;
+    let debug = is_debug_enabled();
 
     let mut pipefds = [0i32; 2];
     unsafe { pipe(pipefds.as_mut_ptr()) };
@@ -73,7 +192,9 @@ fn main() {
     let mut sa_stop: SigAction = unsafe { std::mem::zeroed() };
     sa_stop.sa_handler = Some(handle_stop);
     unsafe {
+        sigaction(1, &sa_stop, std::ptr::null_mut()); // SIGHUP
         sigaction(2, &sa_stop, std::ptr::null_mut()); // SIGINT
+        sigaction(3, &sa_stop, std::ptr::null_mut()); // SIGQUIT
         sigaction(15, &sa_stop, std::ptr::null_mut()); // SIGTERM
     }
 
@@ -85,15 +206,19 @@ fn main() {
         }
     }
 
+    if debug {
+        eprintln!("[DEBUG] Sending invocation");
+    }
+
     // Send invocation: INVOKE\0cwd\0argc(4)argv0\0...envc(4)key=val\0...
     let cwd = std::env::current_dir().unwrap_or_default().to_string_lossy().to_string();
     let mut invoke_payload = b"INVOKE\0".to_vec();
     invoke_payload.extend_from_slice(cwd.as_bytes());
     invoke_payload.push(0);
     
-    let argc = (args.len() - 1) as u32;
+    let argc = session_args.len() as u32;
     invoke_payload.extend_from_slice(&argc.to_le_bytes());
-    for arg in &args[1..] {
+    for arg in &session_args {
         invoke_payload.extend_from_slice(arg.as_bytes());
         invoke_payload.push(0);
     }
@@ -107,11 +232,13 @@ fn main() {
         invoke_payload.extend_from_slice(val.as_bytes());
         invoke_payload.push(0);
     }
+    
+    if debug {
+        eprintln!("[DEBUG] Invoking: cwd={:?}, argc={}, envc={}", cwd, argc, envc);
+    }
     let _ = write_frame(&mut stream, &Frame::new(FRAME_KIND_CONTROL, invoke_payload));
 
-    let original_mode = Arc::new(Mutex::new(None::<Termios>));
-    let _restorer = TerminalRestorer { original_mode: Arc::clone(&original_mode) };
-    let original_mode_clone = Arc::clone(&original_mode);
+    let _restorer = TerminalRestorer::enter_raw_mode();
 
     let stdin_fd = 0;
     let mut poll_fds = [
@@ -150,32 +277,19 @@ fn main() {
             // Data from stream or EOF
             match read_frame(&mut stream) {
                 Ok(frame) => {
+                    if debug {
+                        eprintln!("[DEBUG] Recv frame: kind={}, size={}", frame.kind, frame.payload.len());
+                    }
                     if frame.kind == FRAME_KIND_CONTROL {
                         let msg = String::from_utf8_lossy(&frame.payload);
-                        if msg == "RAW_MODE ON" {
-                            let mut termios = unsafe { std::mem::zeroed() };
-                            if unsafe { tcgetattr(0, &mut termios) } == 0 {
-                                let mut orig = original_mode_clone.lock().unwrap();
-                                if orig.is_none() {
-                                    *orig = Some(termios.clone());
-                                }
-                                termios.c_iflag &= !(IGNBRK | BRKINT | PARMRK | ISTRIP | INLCR | IGNCR | ICRNL | IXON);
-                                termios.c_oflag &= !OPOST;
-                                termios.c_lflag &= !(ECHO | ECHONL | ICANON | ISIG | IEXTEN);
-                                termios.c_cflag &= !(CSIZE | PARENB);
-                                termios.c_cflag |= CS8;
-                                termios.c_cc[VMIN] = 1;
-                                termios.c_cc[VTIME] = 0;
-                                unsafe { tcsetattr(0, TCSANOW, &termios) };
-                            }
-                        } else if msg == "RAW_MODE OFF" {
-                            let mut orig = original_mode_clone.lock().unwrap();
-                            if let Some(old) = orig.take() {
-                                unsafe { tcsetattr(0, TCSANOW, &old) };
-                            }
-                        } else if msg.starts_with("EXIT_STATUS ") {
-                            let code: i32 = msg[12..].parse().unwrap_or(0);
+                        if let Some(code) = msg.strip_prefix("EXIT_STATUS ") {
+                            let code: i32 = code.parse().unwrap_or(0);
+                            drop(_restorer);
                             std::process::exit(code);
+                        } else if let Some(error) = msg.strip_prefix("ERROR ") {
+                            drop(_restorer);
+                            eprintln!("Session error: {}", error);
+                            std::process::exit(1);
                         }
                     } else {
                         let _ = std::io::stdout().write_all(&frame.payload);
@@ -198,21 +312,29 @@ fn main() {
         }
 
         if poll_fds[0].revents & POLLIN != 0 {
-            match std::io::stdin().read(&mut buf) {
-                Ok(0) => {
-                    // Send EOF to session? For now just keep going?
-                    // Actually, if stdin is closed, we might want to tell the session.
-                    // But for now let's just stop polling stdin.
-                    poll_fds[0].fd = -1;
+            // Not std::io::stdin(): its buffer can hold bytes that poll() no longer reports.
+            let n = unsafe { libc_read(stdin_fd, buf.as_mut_ptr(), buf.len()) };
+            if n == 0 {
+                // Send EOF to session? For now just keep going?
+                // Actually, if stdin is closed, we might want to tell the session.
+                // But for now let's just stop polling stdin.
+                poll_fds[0].fd = -1;
+            } else if n > 0 {
+                if debug {
+                    eprintln!("[DEBUG] Send data frame: size={}", n);
                 }
-                Ok(n) => {
-                    let _ = write_frame(&mut stream, &Frame::new(FRAME_KIND_DATA, buf[..n].to_vec()));
-                }
-                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-                Err(_) => break,
+                let _ = write_frame(&mut stream, &Frame::new(FRAME_KIND_DATA, buf[..n as usize].to_vec()));
+            } else if std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
+                break;
             }
         }
     }
+}
+
+fn connect_existing_daemon() -> Result<UnixStream, String> {
+    let path = get_endpoint_path()?;
+    UnixStream::connect(&path)
+        .map_err(|error| format!("No running daemon available: {}", error))
 }
 
 fn connect_to_daemon() -> Result<UnixStream, String> {
@@ -244,6 +366,7 @@ fn connect_to_daemon() -> Result<UnixStream, String> {
 }
 
 fn start_daemon() -> Result<(), String> {
+    let idle_timeout = parse_idle_timeout(std::env::var_os("BAT_IDLE_TIMEOUT_SECS").as_deref())?;
     let current_exe = std::env::current_exe()
         .map_err(|e| format!("Could not find own executable: {}", e))?;
     let bin_dir = current_exe.parent().ok_or("Could not find binary directory")?;
@@ -254,8 +377,12 @@ fn start_daemon() -> Result<(), String> {
         return Err(format!("Daemon binary not found at {:?}", batd_path));
     }
 
-    std::process::Command::new(batd_path)
-        .arg(session_path)
+    let mut command = std::process::Command::new(batd_path);
+    command.arg(session_path);
+    if idle_timeout.is_zero() {
+        command.arg("--await-first-client");
+    }
+    command
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())

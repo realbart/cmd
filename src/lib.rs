@@ -9,6 +9,34 @@ use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+/// Parses the daemon's startup idle timeout in seconds.
+pub fn parse_idle_timeout(value: Option<&std::ffi::OsStr>) -> Result<Duration, String> {
+    let Some(value) = value else {
+        return Ok(Duration::from_secs(3600));
+    };
+    let value = value
+        .to_str()
+        .ok_or("BAT_IDLE_TIMEOUT_SECS must be ASCII decimal seconds")?;
+    if value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err("BAT_IDLE_TIMEOUT_SECS must be ASCII decimal seconds from 0 to 604800".into());
+    }
+    let seconds = value
+        .parse::<u64>()
+        .map_err(|_| "BAT_IDLE_TIMEOUT_SECS must be between 0 and 604800 seconds")?;
+    if seconds > 604800 {
+        return Err("BAT_IDLE_TIMEOUT_SECS must be between 0 and 604800 seconds".into());
+    }
+    Ok(Duration::from_secs(seconds))
+}
+
+/// Returns true if the BAT_DEBUG environment variable is set to "1" or "true".
+pub fn is_debug_enabled() -> bool {
+    match std::env::var_os("BAT_DEBUG") {
+        Some(v) => v == "1" || v == "true",
+        None => false,
+    }
+}
+
 #[cfg(unix)]
 use std::os::unix::process::CommandExt;
 

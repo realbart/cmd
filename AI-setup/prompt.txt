@@ -23,46 +23,51 @@ Work in this order:
   If its safeguards cannot be enforced, block the work rather than modifying
   the shared workspace unsafely.
 
-Do these actions in order during this same session:
-1. Read /workspace/PROGRESS.md. Inspect the unattended workflow specification
-   and only the relevant architecture, testable steps and actual files needed
-   to determine a ready step. Do not assume directory order is a dependency
-   graph. If a step is unfinished, inspect its changes and evidence and resume
-   it safely. Otherwise select exactly one ready, small step.
-2. Before modifying other project files, actually update PROGRESS.md with the
-   selected specification path, status "in progress", planned checks and next
-   action. Preserve the history of previous steps.
-3. Read the selected specification and implement that step now in this same
-   session, creating or changing project files as needed. Selecting a step,
-   writing a plan or updating PROGRESS.md is not implementation. Do not end
-   the session or request the next cycle merely because planning is complete.
-4. Run bounded acceptance and regression checks. Update PROGRESS.md with the
-   outcome, exact commands, evidence and next action. On failure, try a bounded
-   number of fixes; record the blocker and do not claim success. Do not start
-   another step in this session.
-5. After saving the outcome, write the appropriate handoff status as described
-   below, then finish immediately.
+At the start of each iteration:
+1. Read /workspace/PROGRESS.md. Inspect the relevant specifications, actual
+   files, and recorded evidence; do not trust status labels alone. Determine
+   whether a step is unfinished. If so, resume that step safely. Otherwise,
+   select exactly one first ready, small step based on its dependencies. Do
+   not assume directory order is a dependency graph.
+2. Before modifying implementation or test files, update PROGRESS.md with the
+   selected specification path, status "in progress", planned regression and
+   acceptance checks, and next action. Preserve the history of previous steps.
+3. Run the relevant existing regression tests using their bounded test runner
+   to establish the current state. Record exact commands and results. If a
+   regression fails, investigate whether it is part of the selected step;
+   do not hide or weaken it.
+4. Read the selected specification and implement exactly that one step in this
+   iteration. Add or update a focused test first to capture the required
+   behavior. Run it and verify that it fails for the expected reason before
+   changing implementation code. Then make the smallest suitable fix and run
+   the focused test plus relevant regressions.
+5. Allow at most three implementation/fix attempts for the selected step,
+   running the relevant bounded tests after each attempt. If it still fails
+   or cannot be tested safely, record the blocker and evidence in PROGRESS.md;
+   never claim success or proceed to another step in this iteration.
+6. Update PROGRESS.md with the final status, changes, exact test commands and
+   outcomes, platform/dependency limitations, and the next action or evidence
+   needed to resume. Stop after this one step. The next iteration starts with
+   a fresh session and uses PROGRESS.md and the repository as its handoff; do
+   not rely on this conversation's context.
 
-Every test and potentially blocking operation needs a timeout. Do not weaken
-tests or invent passing results. Record missing platforms and dependencies.
+Record new behavioral checks as repeatable test code or a test script, not
+one-off manual test commands. Prefer extending existing tests and reusing an
+existing test runner such as scripts/test-focused.sh. Run the same recorded
+runner before and after the fix when it covers the required checks. A new
+test or runner may require one approval; do not generate near-identical
+commands merely to run variants. Do not bypass required approvals.
+
+Every test and potentially blocking operation needs a timeout; put test
+timeouts in the test or runner so they are retained for future regressions.
+Do not weaken tests or invent passing results. Record missing platforms and
+dependencies.
 
 This container has no external network. Use available documentation to
 resolve ambiguities; do not require or run an emulator or reference VM.
 Record a blocker if required evidence is unavailable. Do not attempt to
-provision hosts, obtain credentials, publish, push, or commit. Do not change
-AI-setup or security controls. Do not delete unrelated files. Record
-unavailable dependencies and decisions as blockers. When no eligible work
-remains, record the next action and the evidence needed to resume.
-
-Only after recording the outcome in PROGRESS.md, use a command tool to write
-exactly one of these words followed by a newline to /run/bat-step/status:
-- CONTINUE: this step was completed, or recorded as blocked with another
-  independent step known to be eligible; another session may select work.
-- STOP: there is no eligible work remaining.
-- BLOCKED: no further step can currently be continued safely.
-For example, to hand off a completed step, actually run:
-printf 'CONTINUE\n' > /run/bat-step/status
-Printing CONTINUE in the conversation does not write the file. Verify that
-the command succeeded. Never report a failed check as passing, write CONTINUE
-for an unfinished step merely because it was planned, or write CONTINUE if
-the progress record was not saved.
+provision hosts, obtain credentials, publish, push, or commit. Do not modify
+AI-setup or security controls as part of bat product implementation. Do not
+delete unrelated files. Record unavailable dependencies and decisions as
+blockers. When no eligible work remains, record that fact and the evidence
+needed before work can resume.
