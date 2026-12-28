@@ -40,8 +40,8 @@ Losse onderdelen zijn beschikbaar als `install gpu|cpu`, `prepare` en
   opdracht dat. Andere hostmappen, de thuismap, sleutels en de Podman-socket
   worden niet bewust gemount. Rootless containers zijn geen harde
   veiligheidsgrens; gebruik voor sterkere isolatie een aparte VM.
-- De Ollama-API wordt niet op de host gepubliceerd. Beide containers delen
-  een intern netwerk. Installeer geen extra containers op dat netwerk.
+- De Ollama-API wordt niet op de host gepubliceerd. Tijdens het werk delen
+  beide containers een netwerknamespace zonder externe netwerkverbinding.
   Maak geen vertrouwelijke gegevens onderdeel van de projectmap.
 - De agent mag zonder vragen werken binnen deze omgeving. De opdracht vraagt
   om kleine stappen, begrensde tests, regressie en voortgangsregistratie.
@@ -53,19 +53,26 @@ Losse onderdelen zijn beschikbaar als `install gpu|cpu`, `prepare` en
   reeds aanwezige afhankelijkheden werken; afhankelijkheden veilig
   vooraf beschikbaar maken is nog niet ingericht. Windows- en macOS-tests
   zijn evenmin ingericht.
-- OpenCode adviseert minimaal 64k context. Qwen3 4B is klein en zwak voor
-  complexe autonome softwareontwikkeling; op deze machine met 4 GB VRAM en
-  beperkt RAM kan 64k context te traag zijn, deels naar de CPU uitwijken of
-  niet passen. De geheugenlimieten zijn geen garantie tegen alle hinder voor
-  andere gebruikers. Bij een fout stopt de run; de GPU-test controleert ook
-  of het model daadwerkelijk ten minste deels op de GPU draait.
+- Ollama adviseert minimaal 64k context voor coding-agents. Dat paste op
+  deze machine niet binnen de geheugenlimiet; daarom gebruikt deze setup
+  **16k context**, onder de aanbeveling. Grote taken of gesprekken kunnen
+  daardoor mislukken of belangrijke context verliezen. Qwen3 4B is bovendien
+  klein en zwak voor complexe autonome softwareontwikkeling. De standaard
+  thinking-modus staat uit om lange wachttijden te beperken; ook dat kan
+  de kwaliteit verminderen. Het model gebruikt op deze machine zowel GPU
+  als CPU. De geheugenlimieten zijn geen
+  garantie tegen alle hinder voor
+  andere gebruikers. De run start niet wanneer minder dan 6 GiB RAM
+  beschikbaar is; dit is een veiligheidsmarge, geen garantie dat het model
+  past. Bij een fout stopt de run; de GPU-test controleert ook of het model
+  daadwerkelijk ten minste deels op de GPU draait.
 - Het modelvolume `bat-ai-ollama-models` blijft bewaard voor volgende runs.
-  De tijdelijke containers en het interne netwerk worden na een gewone
-  beëindiging opgeruimd. Na een harde crash kan handmatige controle met
-  `podman ps -a` en `podman network ls` nodig zijn.
+  De tijdelijke containers worden na een gewone beëindiging opgeruimd.
+  Na een harde crash kan handmatige controle met `podman ps -a` nodig zijn.
 - Een online coördinator is niet ingesteld. Die zou projectcontext naar een
   externe aanbieder kunnen sturen en kosten maken; gebruik hem niet met
   vertrouwelijke code. Deze lokale setup laat geen cloudtoegang toe.
 
-De scripts zijn nog niet op deze machine met Podman en NVIDIA CDI
-end-to-end getest. Alleen `install` en `start` wijzigen hostpakketten.
+Podman, NVIDIA CDI, GPU-zichtbaarheid en een modeltest met 16k context zijn
+op deze machine gecontroleerd. De volledige agentrun is nog niet end-to-end
+getest. Alleen `install` en `start` wijzigen hostpakketten.

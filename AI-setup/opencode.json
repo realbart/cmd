@@ -10,7 +10,14 @@
       },
       "models": {
         "qwen3:4b": {
-          "name": "Qwen3 4B"
+          "name": "Qwen3 4B",
+          "options": {
+            "reasoningEffort": "none"
+          },
+          "limit": {
+            "context": 16384,
+            "output": 2048
+          }
         }
       }
     }

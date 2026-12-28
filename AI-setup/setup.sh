@@ -9,8 +9,6 @@ model=qwen3:4b
 volume=bat-ai-ollama-models
 server_id=
 agent_cidfile=
-network=
-network_created=false
 session_dir=
 key_dir=
 
@@ -26,10 +24,6 @@ cleanup() {
     if [[ -n $server_id ]]; then
         timeout --kill-after=5s 30s podman rm -f "$server_id" >/dev/null ||
             echo "Waarschuwing: Ollama-container niet opgeruimd: $server_id" >&2
-    fi
-    if [[ $network_created == true ]]; then
-        timeout --kill-after=5s 30s podman network rm "$network" >/dev/null ||
-            echo "Waarschuwing: netwerk niet opgeruimd: $network" >&2
     fi
     if [[ -n $session_dir ]]; then
         rm -f -- "$session_dir/agent.cid"
@@ -184,8 +178,15 @@ prepare() {
     timeout --kill-after=30s 1h podman build -t "$image" -f "$dir/Containerfile" "$dir"
     echo "Ollama-image en model downloaden; er wordt geen projectmap gemount."
     timeout --kill-after=30s 1h podman pull "$ollama_image"
-    timeout --kill-after=5s 30s podman volume create "$volume" >/dev/null
-    server_id=$(timeout --kill-after=10s 90s podman run -d --network bridge --cap-drop=ALL \
+    local volume_status
+    if timeout --kill-after=5s 30s podman volume exists "$volume"; then
+        :
+    else
+        volume_status=$?
+        [[ $volume_status == 1 ]] || fail "Modelvolume kon niet worden gecontroleerd."
+        timeout --kill-after=5s 30s podman volume create "$volume" >/dev/null
+    fi
+    server_id=$(timeout --kill-after=10s 90s podman run -d --network pasta --cap-drop=ALL \
         --security-opt=no-new-privileges -v "$volume:/root/.ollama" "$ollama_image")
     wait_server
     timeout --kill-after=30s 2h podman exec "$server_id" ollama pull "$model"
@@ -198,6 +199,11 @@ run_agent() {
     local mode=${1:-}
     [[ $mode == gpu || $mode == cpu ]] || fail "Kies expliciet: run gpu of run cpu."
     require_engine
+    local available_kib
+    available_kib=$(awk '$1 == "MemAvailable:" {print $2}' /proc/meminfo)
+    [[ $available_kib =~ ^[0-9]+$ ]] || fail "Beschikbaar geheugen kon niet worden bepaald."
+    ((available_kib >= 6 * 1024 * 1024)) ||
+        fail "Minder dan 6 GiB RAM beschikbaar; sluit programma's en probeer opnieuw."
     timeout --kill-after=5s 30s podman image exists "$image" || fail "Agentimage ontbreekt; voer eerst prepare uit."
     timeout --kill-after=5s 30s podman image exists "$ollama_image" || fail "Ollama-image ontbreekt; voer eerst prepare uit."
     timeout --kill-after=5s 30s podman volume exists "$volume" || fail "Modelvolume ontbreekt; voer eerst prepare uit."
@@ -213,19 +219,21 @@ run_agent() {
 
     session_dir=$(mktemp -d "${TMPDIR:-/tmp}/bat-ai.XXXXXXXX")
     agent_cidfile=$session_dir/agent.cid
-    network=bat-ai-$(basename "$session_dir")
-    timeout --kill-after=5s 30s podman network create --internal "$network" >/dev/null
-    network_created=true
-    server_id=$(timeout --kill-after=10s 90s podman run -d --network "$network" --cap-drop=ALL \
+    server_id=$(timeout --kill-after=10s 90s podman run -d --network none --cap-drop=ALL \
         --security-opt=no-new-privileges "${gpu_args[@]}" \
-        --memory=8g --memory-swap=8g \
-        -e OLLAMA_CONTEXT_LENGTH=65536 -e OLLAMA_NUM_PARALLEL=1 \
+        --memory=6g --memory-swap=6g \
+        -e OLLAMA_CONTEXT_LENGTH=16384 -e OLLAMA_NUM_PARALLEL=1 \
         -v "$volume:/root/.ollama" "$ollama_image")
     wait_server
 
-    echo "Lokaal model testen; dit kan enkele minuten duren..."
-    timeout --kill-after=30s 20m podman exec "$server_id" \
-        ollama run "$model" "Reply with OK." || fail "Modeltest mislukt."
+    echo "Lokaal model testen met 16384 tokens context; dit kan enkele minuten duren..."
+    echo "Dit is minder dan Ollama voor coding-agents aanbeveelt."
+    if ! timeout --kill-after=30s 20m podman exec "$server_id" \
+        ollama run "$model" --think=false "Reply with OK."; then
+        timeout --kill-after=5s 15s podman logs --tail 40 "$server_id" >&2 ||
+            echo "Waarschuwing: Ollama-log niet beschikbaar." >&2
+        fail "Modeltest mislukt; controleer bovenstaande diagnostiek en beschikbaar geheugen."
+    fi
     if [[ $mode == gpu ]]; then
         local processors
         processors=$(timeout 30s podman exec "$server_id" ollama ps)
@@ -244,7 +252,7 @@ run_agent() {
         -e OPENCODE_CONFIG=/config/opencode.json \
         -v "$project:/workspace:rw" -v "$dir:/config:ro" \
         --workdir /workspace "$image" \
-        sh -c 'mkdir -p "$HOME" "$CARGO_HOME"; exec opencode run --auto "$(cat /config/prompt.txt)"'
+        sh -c 'mkdir -p "$HOME" "$CARGO_HOME"; exec opencode run --auto --title bat-agent "$(cat /config/prompt.txt)"'
 }
 
 case ${1:-} in
