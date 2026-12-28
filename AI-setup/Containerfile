@@ -1,0 +1,11 @@
+FROM docker.io/library/node:22-bookworm AS node
+FROM docker.io/library/rust:1-bookworm
+
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+COPY --from=node /usr/local/lib/node_modules/ /usr/local/lib/node_modules/
+RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+    && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
+RUN npm install --global opencode-ai@1.19.6
+
+ENV RUSTUP_HOME=/usr/local/rustup
+WORKDIR /workspace

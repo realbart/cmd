@@ -6,7 +6,7 @@ Rust. The product launcher must be distinguishable from Windows `cmd.exe`.
 
 ## Testable steps
 
-- [Detect and start the daemon](01-server-detecteren-en-starten.md)
-- [Concurrent client startups](02-gelijktijdige-clientstarts.md)
-- [Restore the local terminal](03-lokale-terminal-herstellen.md)
+- [Detect and start the daemon](01-detect-and-start-server.md)
+- [Concurrent client startups](02-concurrent-client-startup.md)
+- [Restore the local terminal](03-restore-local-terminal.md)
 - [Invocation and redirected streams](04-invocation-and-streams.md)

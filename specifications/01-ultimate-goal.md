@@ -3,8 +3,11 @@
 ## Product
 
 Build a cross-platform, Windows-command-prompt-compatible environment: roughly
-the reverse of Cygwin. On Linux and macOS it runs DOS/Windows batch files and
-provides a Windows-style prompt on a native filesystem. It also runs on Windows.
+the reverse of Cygwin. The central goal is a command prompt on Linux that
+behaves like the Windows command prompt and executes Windows batch files.
+The same product is also intended to run on macOS and Windows. Daemons,
+sessions, virtual paths, utilities and other architecture are means to this
+goal, not replacements for interactive and batch compatibility.
 The primary historical coverage target is the MS-DOS 7 command set shipped
 with Windows 95, as completely as practical; Windows `cmd.exe` batch
 compatibility is also required. These are different interpreters: differences
@@ -49,7 +52,12 @@ from the Windows system `cmd.exe`. `-c`/`/c` execute and exit;
   external commands exist as `.exe` or `.com` files on disk and use shared
   services rather than duplicating the virtual filesystem. Their native Rust
   modules are loaded by the product. Unix command files are not marked
-  executable; optional protective headers are not the normal launch path.
+  executable. When such a file is handed to Windows or Wine rather than
+  the product, the goal is a clear diagnostic explaining the mistake;
+  protective headers are not the normal launch path.
+- Minimize installed size and memory consumption while retaining the
+  required behavior. Measure the complete product and process tree rather
+  than optimizing a single file at the expense of overall size or memory.
 
 ## Mappings and environment
 
@@ -78,6 +86,10 @@ from the Windows system `cmd.exe`. `-c`/`/c` execute and exit;
 - Compatibility and memory use are measured, and unsupported or unverified
   behavior is reported honestly. Native programs do not automatically
   understand virtual Windows paths.
+- Test incorrect `.exe` and `.com` invocation under Windows and Wine, and
+  verify the diagnostic. If a platform rejects a file before its own code
+  can run, record the resulting limitation as an unresolved acceptance gap,
+  rather than claiming that a BAT-specific message was displayed.
 - An authorized agent can execute and verify the steps unattended across
   interruptions, subject to runner, platform and permission prerequisites.
 - Installation layouts and unattended installers are specified per platform.

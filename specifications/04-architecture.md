@@ -60,9 +60,11 @@ names. They contain platform-specific Rust/native utility modules, loaded on
 demand under a versioned host ABI; virtual filesystem, session state and I/O
 are shared services, not copied complete implementations per file. On Unix,
 installed DOS command files are **not executable**. They are found and
-interpreted by the product, not launched by the host shell. A protective
-header can report misuse where the OS actually runs it; direct host execution
-of each DOS command is not a requirement.
+interpreted by the product, not launched by the host shell. When a command
+file is mistakenly given to Windows or Wine, provide a clear diagnostic
+where execution formats permit it. Test and record any platform rejection
+that occurs before product code can run; do not claim a BAT-specific message
+in that case. Direct host execution is not the normal product dispatch path.
 
 Evaluate bounded-prefix/native-payload loading, including the OS loader and
 secure temporary files, in

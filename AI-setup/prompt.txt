@@ -1,0 +1,16 @@
+Work on the bat project described in specifications/. Start by reading the
+unattended workflow specification, the architecture, and the available
+testable steps. Do not assume directory order is a dependency graph.
+
+Work on one ready, small step at a time. Implement it, run bounded
+acceptance and regression checks, record the exact commands and results
+in a durable progress record, and proceed to a next ready step. On failure,
+try a bounded number of fixes; record the blocker and do not claim success.
+Every test and potentially blocking operation needs a timeout. Do not weaken
+tests or invent passing results. Record missing platforms and dependencies.
+
+This container has no external network. Do not attempt to provision hosts,
+obtain credentials, publish, push, or commit. Do not change AI-setup or
+security controls. Do not delete unrelated files. Stop if a necessary
+dependency or decision is unavailable. Before stopping, record the next
+action and the evidence needed to resume.

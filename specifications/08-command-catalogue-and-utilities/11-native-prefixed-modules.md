@@ -1,4 +1,4 @@
-# Native command files and optional protective prefix
+# Native command files and misuse diagnostics
 
 ## Goal
 
@@ -9,10 +9,13 @@ filesystem and other session services, so utilities do not each contain a
 complete implementation. On Unix these `.exe`/`.com` files are installed
 without execute permission; normal host-shell execution is not required.
 
-An optional small platform-specific protective prefix may report misuse or
-support separately developed extensions where actually executed. It need
-not start the client and must not be required for ordinary product dispatch.
-Investigate prefixed payloads as needed; a universal polyglot is not a gate.
+When a command file is mistakenly executed by Windows or Wine instead of
+the product, the goal is a clear diagnostic explaining that it is a BAT
+command and cannot be run that way. Investigate small protective prefixes
+and other appropriate formats for both `.exe` and `.com`; the mechanism
+need not start the client and must not be required for product dispatch.
+A universal polyglot is not a gate, but a missing requested diagnostic
+must remain a visible acceptance gap.
 
 The prefix may differ by operating system and CPU architecture. A 512-byte
 prefix is a size target to investigate, not an assumed achievable size on
@@ -59,9 +62,12 @@ hard timeouts inside disposable hosts rather than terminating a shared
 production daemon.
 
 On unsupported platforms or versions, report a clear error when the product
-itself can inspect the file. Direct execution on a different platform may
-be rejected by that platform before the prefix can run; do not promise a
-cross-platform error message without proving the required executable format.
+itself can inspect the file. Direct execution may be rejected before the
+prefix can run, especially for `.com` files on some Windows configurations.
+Record the actual OS or Wine diagnostic, version, architecture and exit
+status. If the requested BAT-specific message cannot be delivered, mark
+that combination blocked or unsupported; do not silently count a generic
+platform rejection as the requested message.
 
 ## Existing BAT prefix: observed prior art
 
@@ -110,10 +116,13 @@ replacement works on Windows, DOS and Unix shells.
   policies and bounded cleanup. Verify memory backing only where claimed.
   Record unavailable
   platforms as unverified, not passed.
-- If a protective prefix is provided, test forced direct invocation in an
-  isolated directory with separate and combined stdout/stderr. It must not
-  execute unrelated commands or alter unrelated files. Document why the
-  selected loader is reliable on each supported OS and architecture.
+- Test mistaken direct invocation of `.exe` and `.com` files under real
+  Windows and Wine, recording which component produced each diagnostic.
+  Verify a clear BAT-specific explanation or explicitly report the
+  unfulfilled platform-specific requirement. Run in an isolated directory
+  with separate and combined stdout/stderr; no unrelated command may run
+  and no unrelated file may be altered. Document why the selected loader is
+  reliable on each supported OS and architecture.
 
 References: [Linux `dlopen`](https://man7.org/linux/man-pages/man3/dlopen.3.html),
 [Linux `memfd_create`](https://man7.org/linux/man-pages/man2/memfd_create.2.html),

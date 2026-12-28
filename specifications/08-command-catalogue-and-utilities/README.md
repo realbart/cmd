@@ -24,7 +24,7 @@ installed in Windows 95.
 - [Hardware and destructive operations](07-platform-dependent-commands.md)
 - [Microsoft command-list assessment](08-microsoft-command-list.md)
 - [Open Windows-to-host compatibility decisions](09-open-compatibility-decisions.md)
-- [Native command files and optional prefix](11-native-prefixed-modules.md)
+- [Native command files and misuse diagnostics](11-native-prefixed-modules.md)
 - [TASKLIST and host process visibility](12-tasklist-process-visibility.md)
 
 The [managed command design](10-managed-command-files.md) is historical
