@@ -152,6 +152,10 @@ The same files are used three ways:
 | wine | `scripts/wine-reference.sh` |
 | real Windows | `tests\reference\verify.cmd` |
 
+`scripts/test-reference-runner.py`, also run by `scripts/test.sh`, checks the
+Windows verifier with an isolated Wine prefix and private temporary directory.
+It skips when Wine is unavailable; this does not replace a real Windows check.
+
 When Windows differs, correct `NAME.out`, see the test fail, then correct the
 code.
 

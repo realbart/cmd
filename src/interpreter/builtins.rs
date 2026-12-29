@@ -1,20 +1,26 @@
 //! The internal commands.
 
+use super::paths;
 use super::session::Session;
-use crate::platform;
+use crate::drives::PathError;
 use crate::text::fold;
-use std::env;
+use crate::virtual_path::split_drive;
 use std::io;
 
 /// End a command name in front of its arguments, as in `echo.` or `cd\`.
 const NAME_ENDS: &[u8] = b" \t,;=.:/\\([+\"";
 
 const SYNTAX_ERROR: &str = "The syntax of the command is incorrect.";
-const PATH_NOT_FOUND: &str = "The system cannot find the path specified.";
 
 /// Runs `text` if it is an internal command; returns whether it was one.
 pub fn run(session: &mut Session, text: &[u8]) -> io::Result<bool> {
     let text = without_echo_suppression(text);
+    if let &[drive, b':'] = text.trim_ascii_end() {
+        if drive.is_ascii_alphabetic() {
+            switch_drive(session, char::from(drive));
+            return Ok(true);
+        }
+    }
     let end = text.iter().position(|byte| NAME_ENDS.contains(byte)).unwrap_or(text.len());
     let (name, rest) = text.split_at(end);
     match fold(name).as_slice() {
@@ -97,28 +103,55 @@ fn list_variables(session: &mut Session, prefix: &[u8]) -> io::Result<()> {
     session.print(&listing)
 }
 
+fn switch_drive(session: &mut Session, drive: char) {
+    session.status = 0;
+    let switched = session.drives.switch(drive);
+    after_path_change(session, switched);
+}
+
+/// `CD [/D] [path]`, or with only a drive or nothing, shows a directory.
 fn change_directory(session: &mut Session, rest: &[u8]) -> io::Result<()> {
     session.status = 0;
-    let mut argument = rest.trim_ascii();
-    // There are no drives yet, so `/d` changes nothing.
-    if let Some(after) = argument.strip_prefix(b"/d").or_else(|| argument.strip_prefix(b"/D")) {
-        if after.first().is_none_or(u8::is_ascii_whitespace) {
-            argument = after.trim_ascii_start();
+    let (argument, switch) = split_drive_switch(rest);
+    let typed = match paths::without_quotes(argument) {
+        Ok(typed) => typed,
+        Err(error) => {
+            session.fail(&error.to_string());
+            return Ok(());
         }
-    }
-    let path: Vec<u8> = argument
-        .iter()
-        .filter(|&&byte| byte != b'"')
-        .map(|&byte| if byte == b'\\' { b'/' } else { byte })
-        .collect();
-    if path.is_empty() {
-        let directory = platform::into_bytes(env::current_dir()?.into_os_string());
-        return session.print(&[&directory[..], b"\n"].concat());
-    }
-    if env::set_current_dir(platform::to_os(&path)).is_err() {
-        session.fail(PATH_NOT_FOUND);
+    };
+    let shown = match split_drive(&typed) {
+        (None, "") => Ok(session.drives.current()),
+        (Some(drive), "") if !switch => session.drives.directory_on(drive),
+        _ => {
+            let changed = session.drives.change_directory(&typed, switch);
+            after_path_change(session, changed);
+            return Ok(());
+        }
+    };
+    match shown {
+        Ok(directory) => session.print(format!("{directory}\n").as_bytes())?,
+        Err(error) => session.fail(&error.to_string()),
     }
     Ok(())
+}
+
+fn after_path_change(session: &mut Session, result: Result<(), PathError>) {
+    match result {
+        Ok(()) => session.update_current_directory(),
+        Err(error) => session.fail(&error.to_string()),
+    }
+}
+
+/// The path of `CD`, and whether `/D` asks to change the drive as well.
+fn split_drive_switch(rest: &[u8]) -> (&[u8], bool) {
+    let argument = rest.trim_ascii();
+    match argument.strip_prefix(b"/d").or_else(|| argument.strip_prefix(b"/D")) {
+        Some(after) if after.first().is_none_or(u8::is_ascii_whitespace) => {
+            (after.trim_ascii_start(), true)
+        }
+        _ => (argument, false),
+    }
 }
 
 /// `EXIT [/B] [status]`; without a number the last status is kept.

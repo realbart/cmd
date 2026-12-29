@@ -341,6 +341,11 @@ run_agent() {
 
     echo "Agent start zonder internet; maximaal 100 stappen en 12 uur per run."
     echo "De agent kan ALLES in $project aanpassen. Maak vooraf een externe back-up."
+    local handoff_instruction='After this iteration, write exactly one of the following words to /run/bat-step/status:
+CONTINUE: the step is complete, PROGRESS.md was updated, and another step is ready.
+STOP: no eligible next step remains.
+BLOCKED: the step cannot be completed safely; record the blocker in PROGRESS.md.
+Write the status file using a file-writing tool before ending the session.'
     local deadline=$((SECONDS + 12 * 60 * 60))
     local step remaining id status status_size exit_status progress_before progress_after
     for ((step = 1; step <= 100; step++)); do
@@ -361,7 +366,9 @@ run_agent() {
                 -v "$project:/workspace:rw" -v "$dir:/config:ro" \
                 -v "$session_dir/handoff:/run/bat-step:rw" \
                 --workdir /workspace "$image" \
-                sh -c 'mkdir -p "$HOME" "$CARGO_HOME"; exec opencode run --auto --title bat-agent "$(cat /config/prompt.txt)"' &
+                sh -c 'mkdir -p "$HOME" "$CARGO_HOME"; exec opencode run --auto --title bat-agent "$(cat /config/prompt.txt)
+
+$1"' sh "$handoff_instruction" &
         agent_runner_pid=$!
         if wait "$agent_runner_pid"; then
             :

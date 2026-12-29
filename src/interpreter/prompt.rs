@@ -1,8 +1,6 @@
 //! The prompt text, built from the `PROMPT` variable.
 
 use super::session::Session;
-use crate::platform;
-use std::env;
 
 const PROMPT_VARIABLE: &[u8] = b"PROMPT";
 const DEFAULT_PROMPT: &[u8] = b"$P$G";
@@ -15,7 +13,7 @@ pub fn render(session: &Session) -> Vec<u8> {
     while let Some(byte) = bytes.next() {
         if byte == CODE {
             if let Some(code) = bytes.next() {
-                append_code(&mut prompt, code);
+                append_code(&mut prompt, session, code);
             }
         } else {
             prompt.push(byte);
@@ -25,13 +23,10 @@ pub fn render(session: &Session) -> Vec<u8> {
 }
 
 /// Codes that are not supported, like unknown ones, add nothing.
-fn append_code(prompt: &mut Vec<u8>, code: u8) {
+fn append_code(prompt: &mut Vec<u8>, session: &Session, code: u8) {
     let character = match code.to_ascii_uppercase() {
         b'P' => {
-            // A removed current directory leaves the path out of the prompt.
-            if let Ok(directory) = env::current_dir() {
-                prompt.extend(platform::into_bytes(directory.into_os_string()));
-            }
+            prompt.extend(session.drives.current().to_string().into_bytes());
             return;
         }
         b'A' => b'&',

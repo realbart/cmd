@@ -3,6 +3,9 @@ name = "bat"
 version = "0.1.0"
 edition = "2021"
 
+[package.metadata.bat]
+build-epoch = 1798502400
+
 [lib]
 name = "bat"
 path = "src/lib.rs"

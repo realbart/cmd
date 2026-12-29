@@ -55,6 +55,11 @@ where it searched and exits with an error. `--help` still works.
 The search covers everything below `bat`, so `bat` does not belong directly in
 a large directory such as a home directory.
 
+For the current Cargo build, the generated `dos/cmd.exe` is tracked as a build
+input as well as an output. A later build restores it if it was removed or
+changed. An unchanged generated file is not replaced; Cargo may run the build
+script once more after creating it before the build becomes fully cached.
+
 ## Configuration and state
 User configuration overrides system defaults and is read from:
 

@@ -2,6 +2,14 @@
 
 ## Product
 
+The project serves two goals:
+
+1. Run existing Windows batch files.
+2. Let someone who knows the Windows command prompt, and nothing about Linux,
+   manage as much of a Linux system as possible. Where Linux and Windows habits
+   differ, the user should meet the Windows one: drive letters and `\` paths,
+   the familiar commands and variables such as `%USERPROFILE%`.
+
 Build a cross-platform, Windows-command-prompt-compatible environment: roughly
 the reverse of Cygwin. The central goal is a command prompt on Linux that
 behaves like the Windows command prompt and executes Windows batch files.

@@ -1,0 +1,21 @@
+1 written
+2 replaced
+3 appended
+4 group
+5 group
+7 redirection first
+8 piped
+10 b
+9 a
+11 [before]
+13 status of a pipe
+15 a failed redirection fails
+16 to standard error 
+'no-such-command' is not recognized as an internal or external command,
+operable program or batch file.
+'no-such-command' is not recognized as an internal or external command,
+operable program or batch file.
+17 after
+18 quoted
+14 the last part decides
+12 still running

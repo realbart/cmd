@@ -21,6 +21,10 @@ Output is binary transparent. Relaying is only needed for the product's own
   cannot be seen without relaying output. Resetting them blindly could disturb
   the surrounding terminal; whether to reset some of them is an open decision.
 - A command ended by a signal has exit status 128 plus the signal number.
+- The current implementation rejects a pipeline of more than 64 parts before
+  starting any part, so every started part can receive forwarded signals.
+- Help and version report output failures, except a closed pipe, which is
+  treated as a successful early end of output.
 
 **Acceptance:** With a test program: it sees a terminal when `bat` has one and
 a file or pipe when redirected; large binary data is unchanged; a broken pipe

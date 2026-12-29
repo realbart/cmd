@@ -58,8 +58,9 @@ Losse onderdelen zijn beschikbaar als `install gpu|cpu`, `prepare` en
   daarna die van client en server, met vroegtijdige integratietests voor
   interactieve shells; commando's komen later aan bod. In het voortgangsbestand
   noteert hij vóór het werk de gekozen stap als bezig en daarna het resultaat.
-  Na een voortgangsmelding start het
+  Na een voortgangsmelding via `/run/bat-step/status` (`CONTINUE`) start het
   script een nieuwe container en OpenCode-sessie met een leeg tijdelijk HOME;
+  `STOP` beëindigt de run en `BLOCKED` meldt een blokkade.
   die leest het voortgangsbestand opnieuw. Het script controleert of dat
   bestand is gewijzigd, niet of de inhoud klopt. Bij een blokkade, ontbrekende
   of ongeldige overdracht, fout of timeout stopt het script. Maximaal 100

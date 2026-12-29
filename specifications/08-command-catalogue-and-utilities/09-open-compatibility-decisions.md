@@ -6,11 +6,9 @@ tests. The Microsoft index was scanned on 2026-12-28, but its entries and
 individual command documentation have **not** all been assessed. Examples
 below are decision leads, not a support inventory.
 
-1. **Case collisions:** Windows paths are ordinarily case-insensitive while
-   Linux filesystems can contain both `Report.txt` and `report.txt`. Proposal:
-   resolve an exact match first, otherwise use a unique case-insensitive match;
-   report an ambiguity if there are several. Decide enumeration, creation,
-   Unicode comparison and races separately.
+1. **Case collisions:** the lookup rule is decided, see
+   [names that differ only in case](../06-virtual-paths-and-environment/04-filesystem-compatibility.md#names-that-differ-only-in-case).
+   Still open: enumeration, creation, Unicode comparison and races.
 2. **Hidden attributes and filesystem identity:** The agreed in-memory
    exceptions are described in [Linux hidden attributes](../06-virtual-paths-and-environment/08-linux-hidden-attributes.md).
    Decide whether external renames lose path-based exceptions or best-effort

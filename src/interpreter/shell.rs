@@ -1,6 +1,6 @@
 //! The forms that `sh` still interprets: `-c`, `-k` and running one program.
 
-use super::{search_path, Context, KEEP_OPTION, PATH_VARIABLE, RUN_OPTION};
+use super::{native_search_path, Context, KEEP_OPTION, PATH_VARIABLE, RUN_OPTION};
 use crate::platform;
 use std::ffi::OsString;
 use std::io;
@@ -11,7 +11,7 @@ const INTERACTIVE_SHELL: &str = "sh -i";
 
 pub fn run(context: &Context) -> io::Result<i32> {
     let mut command = shell_command(context);
-    command.env(PATH_VARIABLE, search_path(context)?);
+    command.env(PATH_VARIABLE, native_search_path(context)?);
     platform::run_in_foreground(&mut command)
 }
 

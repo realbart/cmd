@@ -22,6 +22,9 @@ step() {
 }
 
 step "container tests" bash scripts/test-focused.sh
+step "version rollover" timeout --kill-after=5s 150s python3 -B -m unittest discover -s tests -p test_version_rollover.py
+step "Wine comparison" timeout --kill-after=5s 90s python3 -B -m unittest discover -s tests -p test_wine_comparison.py
 step "host build" timeout 120 cargo build --offline --locked
 step "pwsh terminal" timeout 200 python3 scripts/test-pwsh-terminal.py
+step "reference runner" timeout --kill-after=5s 330s python3 scripts/test-reference-runner.py
 exit "$failed"

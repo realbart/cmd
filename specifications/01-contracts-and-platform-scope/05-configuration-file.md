@@ -23,6 +23,11 @@ defaults, system file, user file, documented environment variables, command
 line. A missing file is not an error. A file that exists but cannot be read or
 parsed, or that has an unknown key or invalid value, is reported with file and
 line, and nothing is run.
+Configuration must be a regular file; a FIFO is rejected without waiting for a
+writer. On Linux the path is pinned and checked before it is opened for reading,
+so a replacement cannot cause a device to be opened. This requires
+`/proc/self/fd`; failure to reopen is reported, not treated as a missing file.
+Symlinks to regular configuration files remain supported.
 
 The user file and the scripts it names must be owned by that user or an
 administrator and not writable by others; the system file and its scripts must

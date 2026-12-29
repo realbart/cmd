@@ -2,6 +2,8 @@
 
 use bat::dos_directory;
 use bat::interpreter::{self, Context};
+use bat::mappings::{MountTable, MOUNT_OPTION};
+use bat::platform;
 use std::ffi::OsString;
 use std::io::{self, IsTerminal, Write};
 use std::path::PathBuf;
@@ -10,12 +12,12 @@ use std::process::ExitCode;
 const CANNOT_START: u8 = 127;
 
 const HELP: &str = "\
-Usage: bat [-c <COMMAND> | -k <COMMAND> | PROGRAM [ARGS]...]
+Usage: bat [-m <DRIVE>=<DIRECTORY>]... [-c <COMMAND> | -k <COMMAND> | PROGRAM [ARGS]...]
 
 Without a command, bat shows a prompt, or reads command lines from standard
 input when that is redirected. These lines are cmd.exe syntax: ECHO, SET, CD,
-EXIT, the operators &, && and ||, command blocks and programs. Pipes and
-redirections are not supported there yet.
+EXIT, the operators &, && and ||, command blocks, programs, redirections and
+pipes.
 
 Command forms:
   -c <COMMAND> [ARGS]...   Run a command string and exit; ARGS become $1, $2, ...
@@ -25,38 +27,79 @@ Command forms:
 The command language of -c and -k is still that of `sh`.
 
 bat needs its cmd.exe in the directory of its own program file or below it, and
-puts the directory that holds it in front of PATH.
+adds the directory that holds it to PATH if it is not already there.
 
 Options:
-  -h, --help      Show this help
-  -v, --version   Show version information
+  -m <DRIVE>=<DIRECTORY>   Show a directory as a drive, or as a directory on
+                           one: -m c=/srv/data, -m 'w:\\work=~/work'. An empty
+                           directory shows nothing there. Repeatable; comes
+                           before the other arguments.
+  -h, --help               Show this help
+  -v, --version            Show version information
+
+Without settings, / is drive A:. [mounts] in /etc/bat/config.ini and then in
+~/.bat/config.ini change that, and -m overrides both for this session. The
+drives are those of the prompt: C: or X:, CD [/D], %CD% and redirections use
+them, without regard to case. PATH is shown in Windows form, such as
+A:\\usr\\bin;A:\\bin, and programs are looked for in the current directory and
+then there. They get a native PATH; their arguments stay as typed.
 
 The exit status is that of the command, or 128 plus the signal number when a
 signal ended the command.
 ";
 
 fn main() -> ExitCode {
-    let arguments: Vec<OsString> = std::env::args_os().skip(1).collect();
-    match arguments.first().and_then(|first| first.to_str()) {
+    let mut arguments = std::env::args_os().skip(1).peekable();
+    let mut mounts = Vec::new();
+    while arguments.next_if(|argument| argument == MOUNT_OPTION).is_some() {
+        match arguments.next() {
+            Some(value) => mounts.push(value),
+            None => return cannot_start("-m needs a value, such as c=/srv/data"),
+        }
+    }
+    match arguments.peek().and_then(|first| first.to_str()) {
         Some("-h" | "--help") => print(HELP),
-        Some("-v" | "--version") => print(concat!("bat ", env!("CARGO_PKG_VERSION"), "\n")),
-        _ => interpret(arguments),
+        Some("-v" | "--version") => print(concat!("bat ", env!("BAT_VERSION"), "\n")),
+        _ => interpret(&mounts, arguments.collect()),
     }
 }
 
 fn print(text: &str) -> ExitCode {
-    // A reader that closes the pipe early has seen enough; that is not an error.
-    let _ = std::io::stdout().write_all(text.as_bytes());
-    ExitCode::SUCCESS
+    match io::stdout().write_all(text.as_bytes()) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => output_error(error),
+    }
 }
 
-fn interpret(arguments: Vec<OsString>) -> ExitCode {
+fn output_error(error: io::Error) -> ExitCode {
+    match error.kind() {
+        // A reader that closes the pipe early has seen enough.
+        io::ErrorKind::BrokenPipe => ExitCode::SUCCESS,
+        _ => cannot_start(&format!("cannot write output: {error}")),
+    }
+}
+
+fn interpret(mount_options: &[OsString], arguments: Vec<OsString>) -> ExitCode {
+    let mounts = match MountTable::load(mount_options) {
+        Ok(table) => table,
+        Err(error) => return cannot_start(&error),
+    };
     let dos_directory = match find_dos_directory() {
         Ok(directory) => directory,
         Err(error) => return cannot_start(&error),
     };
     let interactive = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
-    let context = Context { arguments, interactive, dos_directory };
+    if interactive && (arguments.is_empty() || arguments.first().is_some_and(|arg| arg == "-k")) {
+        let banner = if platform::locale_excludes_emoji() {
+            concat!("(|\\^-.-^/|) Bat ", env!("BAT_VERSION"), "\n")
+        } else {
+            concat!("🦇 Bat ", env!("BAT_VERSION"), "\n")
+        };
+        if let Err(error) = io::stdout().write_all(banner.as_bytes()) {
+            return output_error(error);
+        }
+    }
+    let context = Context { arguments, interactive, dos_directory, mounts };
     match interpreter::run(&context) {
         // Exit statuses of processes fit in a byte on Unix.
         Ok(status) => ExitCode::from(status as u8),

@@ -9,6 +9,9 @@ cp -R "$dir" "$tmp/project/AI-setup"
 printf 'Initial test progress\n' > "$tmp/project/PROGRESS.md"
 export MOCK_LOG=$tmp/podman.log
 export MOCK_SEQUENCE_STATE=$tmp/sequence-count
+export MOCK_CONFIG_PROMPT=$tmp/project/AI-setup/prompt.txt
+export MOCK_CAPTURED_PROMPT=$tmp/agent-prompt
+export MOCK_AGENT_HOME=$tmp/agent-home
 export PATH="$tmp/bin:$PATH"
 export XDG_STATE_HOME=$tmp/state
 export TMPDIR=$tmp/worktmp
@@ -27,6 +30,12 @@ case $1 in
                 ;;
             *" -d "*) echo mock-server ;;
             *" --cidfile "*)
+                args=("$@")
+                for ((i = 0; i + 1 < ${#args[@]}; i++)); do
+                    [[ ${args[i]} == sh && ${args[i+1]} == -c ]] && break
+                done
+                ((i + 1 < ${#args[@]})) || { echo "Missing agent command" >&2; exit 1; }
+                HOME="$MOCK_AGENT_HOME" "${args[@]:i}"
                 handoff=
                 project=
                 for arg in "$@"; do
@@ -93,7 +102,19 @@ else
     exec /usr/bin/awk "$@"
 fi
 MOCK
-chmod +x "$tmp/bin/podman" "$tmp/bin/nvidia-smi" "$tmp/bin/nvidia-ctk" "$tmp/bin/sudo" "$tmp/bin/awk"
+cat > "$tmp/bin/cat" <<'MOCK'
+#!/usr/bin/env bash
+if [[ ${1:-} == /config/prompt.txt ]]; then
+    exec /bin/cat "$MOCK_CONFIG_PROMPT"
+fi
+exec /bin/cat "$@"
+MOCK
+cat > "$tmp/bin/opencode" <<'MOCK'
+#!/usr/bin/env bash
+[[ $1 == run ]] || exit 1
+printf '%s' "${@: -1}" > "$MOCK_CAPTURED_PROMPT"
+MOCK
+chmod +x "$tmp/bin/podman" "$tmp/bin/nvidia-smi" "$tmp/bin/nvidia-ctk" "$tmp/bin/sudo" "$tmp/bin/awk" "$tmp/bin/cat" "$tmp/bin/opencode"
 
 script=$tmp/project/AI-setup/setup.sh
 bash -n "$script"
@@ -113,6 +134,13 @@ grep -q -- '--device nvidia.com/gpu=all' "$MOCK_LOG"
 grep -q -- 'OLLAMA_CONTEXT_LENGTH=16384' "$MOCK_LOG"
 grep -q -- '--title' "$MOCK_LOG"
 grep -q -- 'opencode\\ debug\\ rg\\ files' "$MOCK_LOG"
+for instruction in /run/bat-step/status CONTINUE STOP BLOCKED; do
+    grep -Fq -- "$instruction" "$MOCK_CAPTURED_PROMPT" || {
+        echo "Agent prompt does not explain handoff: $instruction" >&2
+        exit 1
+    }
+done
+grep -Fq 'Work on the bat project described in specifications/' "$MOCK_CAPTURED_PROMPT"
 python3 - "$tmp/project/AI-setup/opencode.json" <<'PY'
 import json
 import sys

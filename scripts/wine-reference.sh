@@ -20,9 +20,13 @@ cleanup() {
 trap cleanup EXIT
 
 run() {
-    cp "$cases"/* "$directory/"
-    cp "$1" "$directory/"
-    (cd "$directory" && timeout 150 wine cmd /c "${1##*/}" </dev/null | tr -d '\r')
+    cp "$cases"/* "$directory/" || return 125
+    cp "$1" "$directory/" || return 125
+    local status=0
+    (cd "$directory" || exit 125; timeout 150 wine cmd /c "${1##*/}" </dev/null) \
+        >"$directory/wine-raw-output" || status=$?
+    tr -d '\r' <"$directory/wine-raw-output" || return 125
+    return "$status"
 }
 
 wine --version
@@ -33,6 +37,25 @@ fi
 failed=0
 for case in "$cases"/*.bat; do
     echo "== ${case##*/}"
-    diff --strip-trailing-cr "${case%.bat}.out" <(run "$case") || failed=1
+    expected=0
+    status_file="${case%.bat}.status"
+    if [[ -f $status_file ]]; then
+        expected=$(<"$status_file")
+    fi
+    if [[ ! $expected =~ ^(0|[1-9][0-9]{0,2})$ ]] || (( expected >= 124 )); then
+        echo "Invalid expected status in $status_file (allowed: 0-123)" >&2
+        failed=1
+        continue
+    fi
+    status=0
+    run "$case" >"$directory/wine-comparison-output" || status=$?
+    if (( status >= 124 )); then
+        echo "Wine failed or timed out with status $status" >&2
+        failed=1
+    elif (( status != expected )); then
+        echo "Expected status $expected, got $status" >&2
+        failed=1
+    fi
+    diff --strip-trailing-cr "${case%.bat}.out" "$directory/wine-comparison-output" || failed=1
 done
 exit "$failed"

@@ -1,6 +1,8 @@
 //! Builds the DOS command files into `dos/` next to `bat`. Cargo cannot name its
 //! own outputs `cmd.exe`, so the compiler is called directly.
 
+mod build_version;
+
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -14,14 +16,31 @@ const COMMAND_FILE: &str = "cmd.exe";
 const BUILD_DIRECTORY: &str = "build";
 
 fn main() {
-    for path in [SOURCE, SHARED_SOURCE, "build.rs"] {
+    for path in [SOURCE, SHARED_SOURCE, "build.rs", "build_version.rs", "Cargo.toml"] {
         println!("cargo:rerun-if-changed={path}");
     }
+    let manifest = fs::read_to_string("Cargo.toml").expect("read Cargo.toml");
+    let number = build_version::current(&manifest).expect("calculate build version");
+    println!("cargo:rustc-env=BAT_VERSION={}.{}", env!("CARGO_PKG_VERSION"), number);
     let dos_directory = profile_directory().join("dos");
     fs::create_dir_all(&dos_directory).expect("create the DOS directory");
     let output = dos_directory.join(COMMAND_FILE);
-    compile_module(&output);
+    println!("cargo:rerun-if-changed={}", output.display());
+    let built = PathBuf::from(env::var_os("OUT_DIR").expect("cargo sets OUT_DIR")).join(COMMAND_FILE);
+    compile_module(&built);
+    install_module(&built, &output);
     make_data_file(&output);
+}
+
+fn install_module(built: &Path, output: &Path) {
+    let contents = fs::read(built).expect("read built command file");
+    match fs::read(output) {
+        Ok(existing) if existing == contents => return,
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => panic!("read installed command file: {error}"),
+    }
+    fs::rename(built, output).expect("install command file");
 }
 
 fn profile_directory() -> PathBuf {

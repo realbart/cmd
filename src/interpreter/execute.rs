@@ -1,40 +1,45 @@
 //! Walking the parsed command tree.
 
 use super::session::Session;
-use super::{builtins, external};
-use crate::command_line::{Command, Node};
+use super::{builtins, external, pipeline, redirection};
+use crate::command_line::{Command, Node, Redirection};
+use crate::platform;
 use std::io;
 
-const UNSUPPORTED: &str = "Pipes and redirections are not supported yet.";
-
-/// Runs a whole line, or nothing of it when a part cannot be run.
+/// Runs a whole line.
 pub fn run(session: &mut Session, node: &Node) -> io::Result<()> {
-    if !is_supported(node) {
-        session.fail(UNSUPPORTED);
-        return Ok(());
-    }
+    // Programs in a pipe or with redirected input cannot restore the terminal.
+    let _terminal = platform::TerminalGuard::capture();
     run_node(session, node)
 }
 
-fn is_supported(node: &Node) -> bool {
+pub fn run_node(session: &mut Session, node: &Node) -> io::Result<()> {
     match node {
-        Node::Command(command) => command.redirections.is_empty(),
-        Node::Group { body, redirections } => redirections.is_empty() && is_supported(body),
-        Node::Pipe(_) => false,
-        Node::And(parts) | Node::Or(parts) | Node::Sequence(parts) => {
-            parts.iter().all(is_supported)
+        Node::Command(command) => redirected(session, &command.redirections, |session| {
+            run_command(session, command)
+        }),
+        Node::Group { body, redirections } => {
+            redirected(session, redirections, |session| run_node(session, body))
         }
-    }
-}
-
-fn run_node(session: &mut Session, node: &Node) -> io::Result<()> {
-    match node {
-        Node::Command(command) => run_command(session, command),
-        Node::Group { body, .. } => run_node(session, body),
         Node::Sequence(parts) => run_while(session, parts, |_| true),
         Node::And(parts) => run_while(session, parts, |status| status == 0),
         Node::Or(parts) => run_while(session, parts, |status| status != 0),
-        Node::Pipe(_) => unreachable!("refused before running"),
+        Node::Pipe(parts) => pipeline::run(session, parts),
+    }
+}
+
+/// Runs with the handles redirected, or not at all when that fails.
+fn redirected(
+    session: &mut Session,
+    redirections: &[Redirection],
+    run: impl FnOnce(&mut Session) -> io::Result<()>,
+) -> io::Result<()> {
+    match redirection::apply(&session.drives, redirections) {
+        Ok(_handles) => run(session),
+        Err(message) => {
+            session.fail(&message);
+            Ok(())
+        }
     }
 }
 

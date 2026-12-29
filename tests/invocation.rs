@@ -66,18 +66,65 @@ fn arguments_directory_and_environment_are_kept() {
 }
 
 #[test]
+fn mount_options_come_before_the_command_and_must_be_valid() {
+    let output = run_piped(bat(&["-m", "c=/tmp", "-m", "d=/", "-c", "echo ran"]), Vec::new());
+    assert_eq!((output.status, output.stdout.as_slice()), (0, &b"ran\n"[..]), "{}", output.stderr);
+
+    for arguments in [&["-m", "c=relative", "-c", "echo ran"][..], &["-m"]] {
+        let output = run_piped(bat(arguments), Vec::new());
+        assert_eq!((output.status, output.stdout.as_slice()), (127, &b""[..]), "{arguments:?}");
+        assert!(output.stderr.contains("-m"), "{}", output.stderr);
+    }
+}
+
+#[test]
 fn help_and_version_explain_bat() {
     for option in ["--help", "-h"] {
         let output = run_piped(bat(&[option]), Vec::new());
         let text = String::from_utf8(output.stdout).unwrap();
         assert_eq!(output.status, 0, "{option}");
-        for form in ["-c ", "-k ", "--help", "--version"] {
+        for form in ["-c ", "-k ", "-m ", "--help", "--version"] {
             assert!(text.contains(form), "{option} does not explain {form:?}: {text}");
         }
         assert!(!text.to_lowercase().contains("daemon"), "{text}");
     }
     let output = run_piped(bat(&["--version"]), Vec::new());
-    assert!(output.stdout.starts_with(b"bat "));
+    let version = std::str::from_utf8(&output.stdout).unwrap().trim();
+    let parts: Vec<_> = version.strip_prefix("bat ").unwrap().split('.').collect();
+    assert_eq!(parts.len(), 4, "{version}");
+    assert!(parts.iter().all(|part| part.parse::<u64>().is_ok()), "{version}");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn help_and_version_report_output_errors() {
+    use std::io::Read;
+
+    for option in ["--help", "--version"] {
+        let full = std::fs::OpenOptions::new().write(true).open("/dev/full").unwrap();
+        let mut command = bat(&[option]);
+        command.stdin(Stdio::null()).stdout(Stdio::from(full)).stderr(Stdio::piped());
+        let mut process = Running(command.spawn().expect("start bat"));
+        assert_ne!(process.exit_code(), Some(0), "{option}");
+        let mut error = String::new();
+        process.0.stderr.take().unwrap().read_to_string(&mut error).unwrap();
+        assert!(error.contains("output"), "{option}: {error}");
+    }
+}
+
+#[test]
+fn help_and_version_allow_a_closed_output_pipe() {
+    use std::os::fd::OwnedFd;
+    use std::os::unix::net::UnixStream;
+
+    for option in ["--help", "--version"] {
+        let (reader, writer) = UnixStream::pair().unwrap();
+        drop(reader);
+        let mut command = bat(&[option]);
+        command.stdin(Stdio::null()).stdout(Stdio::from(OwnedFd::from(writer)));
+        let mut process = Running(command.spawn().expect("start bat"));
+        assert_eq!(process.exit_code(), Some(0), "{option}");
+    }
 }
 
 #[test]

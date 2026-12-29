@@ -38,10 +38,35 @@ fn set_defines_variables_that_programs_inherit() {
 }
 
 #[test]
+fn inherited_empty_variables_are_visible_until_deleted() {
+    let mut command = bat(&[]);
+    command.env("EMPTY", "").env_remove("PROMPT");
+    let lines = b"echo [%EMPTY%]\nset EMPTY\nprintenv EMPTY\nset EMPTY=\necho [%EMPTY%]\n";
+    let output = run_piped(command, lines.to_vec());
+    assert_eq!(output.stdout, b"[]\nEMPTY=\n\n[%EMPTY%]\n", "{}", output.stderr);
+}
+
+#[test]
 fn the_dos_directory_is_in_front_of_path() {
     let output = session("set PATH\n");
     let text = String::from_utf8_lossy(&output.stdout).into_owned();
-    assert!(text.lines().next().unwrap().contains("/dos:"), "{text}");
+    let first = text.lines().next().unwrap().split(';').next().unwrap();
+    assert!(first.starts_with("PATH=A:\\") && first.ends_with("\\dos"), "{text}");
+}
+
+#[test]
+fn the_home_variables_show_the_home_directory_on_its_drive() {
+    let shown = |arguments: &[&str], home: &str| {
+        let mut command = bat(arguments);
+        command.env_remove("PROMPT").env("HOME", home).env("USERPROFILE", "inherited");
+        let lines = b"echo %HOMEDRIVE% %HOMEPATH% %USERPROFILE%\n".to_vec();
+        String::from_utf8_lossy(&run_piped(command, lines).stdout).into_owned()
+    };
+    assert_eq!(shown(&[], "/tmp"), "A: \\tmp A:\\tmp\n");
+    assert_eq!(shown(&["-m", "h=/tmp"], "/tmp"), "H: \\ H:\\\n");
+    // No drive shows it: the variables are not there.
+    let elsewhere = ["-m", "a=", "-m", "w=/usr"];
+    assert_eq!(shown(&elsewhere, "/tmp"), "%HOMEDRIVE% %HOMEPATH% %USERPROFILE%\n");
 }
 
 #[test]
@@ -59,7 +84,7 @@ fn unfinished_lines_continue_on_the_next_one() {
 
 #[test]
 fn cd_changes_the_directory_of_the_session() {
-    check_output("cd /tmp\ncd\npwd\ncd..\ncd\n", "/tmp\n/tmp\n/\n");
+    check_output("cd /tmp\ncd\npwd\ncd..\ncd\n", "A:\\tmp\n/tmp\nA:\\\n");
     let output = session("cd /no/such/place\nexit\n");
     assert_eq!(output.status, 1);
     assert!(output.stderr.contains("cannot find the path"), "{}", output.stderr);
@@ -68,6 +93,14 @@ fn cd_changes_the_directory_of_the_session() {
 #[test]
 fn programs_get_their_arguments_without_quotes() {
     check_output("printf [%s] \"a b\" c=d \"e\\\"f\" \"\"\n", "[a b][c=d][e\"f][]");
+}
+
+/// As in the earlier C# implementation, an open `(` after the condition asks for
+/// more lines; at a terminal that is the `More? ` prompt.
+#[test]
+#[ignore = "IF is not implemented yet"]
+fn an_if_block_continues_on_the_next_lines() {
+    check_output("if 1==1 (\necho yes\n) else (\necho no\n)\n", "yes\n");
 }
 
 #[test]
@@ -80,13 +113,45 @@ fn exit_ends_the_session_with_a_status() {
 
 #[test]
 fn unknown_programs_and_unsupported_syntax_are_reported() {
-    let output = session("no-such-program x\necho a | cat\necho b > file\necho & & b\necho after\n");
+    let output = session("no-such-program x\necho & & b\necho after\n");
     assert_eq!(String::from_utf8_lossy(&output.stdout), "after\n");
-    for message in [
-        "'no-such-program' is not recognized",
-        "Pipes and redirections are not supported yet",
-        "& was unexpected",
-    ] {
+    for message in ["'no-such-program' is not recognized", "& was unexpected"] {
+        assert!(output.stderr.contains(message), "{}", output.stderr);
+    }
+}
+
+#[test]
+fn pipes_stream_large_binary_data_and_end_early_readers() {
+    check_output("head -c 1000000 /dev/zero | cat | wc -c\n", "1000000\n");
+    check_output("yes | head -n 1\n", "y\n");
+    check_output("printf \\000\\377 | od -An -tx1\n", " 00 ff\n");
+    // Internal commands write to a reader that has gone.
+    check_output("(echo a& echo b) | true\necho after\n", "after\n");
+}
+
+#[test]
+fn oversized_pipelines_are_rejected_before_any_part_runs() {
+    let within_limit = format!("{}echo complete\n", "echo x | ".repeat(63));
+    check_output(&within_limit, "complete\n");
+
+    let too_large = format!("{}echo should-not-run\n", "echo x | ".repeat(64));
+    let output = session(&too_large);
+    assert_eq!(output.status, 1, "{}", output.stderr);
+    assert!(output.stdout.is_empty());
+    assert!(output.stderr.contains("pipeline"), "{}", output.stderr);
+}
+
+#[test]
+fn a_part_of_a_pipe_cannot_change_the_session() {
+    check_output("cd /tmp\ncd / | cat\nexit 9 | cat\ncd\n", "A:\\tmp\n");
+}
+
+#[test]
+fn redirections_apply_to_one_command_and_report_failures() {
+    // `2>nul` comes too late here: the file is opened first.
+    let output = session("echo x >NUL\ncat <no-such-file 2>nul\necho y >/no/such/file\necho after\n");
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "after\n");
+    for message in ["cannot find the file specified", "cannot find the path specified"] {
         assert!(output.stderr.contains(message), "{}", output.stderr);
     }
 }
@@ -98,11 +163,17 @@ fn programs_read_the_input_that_follows_their_line() {
 
 #[test]
 fn ending_bat_ends_the_session_with_its_command() {
+    for line in ["sh -c \"echo ready; exec sleep 30\"", "sh -c \"echo ready; exec sleep 30\" | cat"] {
+        check_termination(line);
+    }
+}
+
+fn check_termination(command_line: &str) {
     let mut command = bat(&[]);
     command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
     let mut process = Running(command.spawn().expect("start bat"));
     let mut input = process.0.stdin.take().unwrap();
-    input.write_all(b"sh -c \"echo ready; exec sleep 30\"\necho no\n").unwrap();
+    input.write_all(format!("{command_line}\necho no\n").as_bytes()).unwrap();
     let mut output = BufReader::new(process.0.stdout.take().unwrap());
     let mut line = String::new();
     output.read_line(&mut line).unwrap();

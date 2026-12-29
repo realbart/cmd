@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{bat, Terminal};
+use common::{bat, run_piped, Terminal};
 use std::process::Command;
 use std::thread;
 use std::time::Duration;
@@ -34,6 +34,16 @@ fn prompt_runs_linux_commands_and_exits() {
     terminal.type_keys("echo STILL-^HERE\r");
     terminal.expect("STILL-HERE");
 
+    // It ends all parts of a pipe too.
+    terminal.type_keys("sh -c \"echo U^P >&2; exec sleep 30\" | cat\r");
+    terminal.expect("\r\nU^P");
+    thread::sleep(Duration::from_millis(200));
+    terminal.type_keys("\x03");
+    terminal.expect("PROMPT> ");
+    // A pipe that changed the terminal leaves it as it was.
+    terminal.type_keys("sh -c \"stty raw </dev/tty\" | cat\r");
+    terminal.expect("PROMPT> ");
+
     terminal.type_keys("exit 7\r");
     assert_eq!(process.exit_code(), Some(7));
     assert_eq!(terminal.settings(), before);
@@ -46,13 +56,44 @@ fn prompt_shows_the_directory_and_asks_for_the_rest_of_a_command() {
     command.env_remove("PROMPT").current_dir("/tmp");
     let mut process = terminal.start(command);
 
-    terminal.expect("/tmp>");
+    terminal.expect("A:\\tmp>");
     terminal.type_keys("(echo IN-^BLOCK\r");
     terminal.expect("More? ");
     terminal.type_keys(")\r");
     terminal.expect("IN-BLOCK");
-    terminal.expect("/tmp>");
+    terminal.expect("A:\\tmp>");
     terminal.type_keys("\x04");
+    assert_eq!(process.exit_code(), Some(0));
+}
+
+#[test]
+fn interactive_start_shows_the_build_version() {
+    let output = run_piped(bat(&["--version"]), Vec::new());
+    let version = std::str::from_utf8(&output.stdout).unwrap().trim();
+    let version = version.strip_prefix("bat ").unwrap();
+    let mut terminal = Terminal::open();
+    let mut command = prompting_bat();
+    command.env("LC_ALL", "C.UTF-8");
+    let mut process = terminal.start(command);
+    terminal.expect(&format!("🦇 Bat {version}"));
+    terminal.expect("PROMPT> ");
+    terminal.type_keys("exit\r");
+    assert_eq!(process.exit_code(), Some(0));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn ascii_locale_uses_an_ascii_startup_bat() {
+    let output = run_piped(bat(&["--version"]), Vec::new());
+    let version = std::str::from_utf8(&output.stdout).unwrap().trim();
+    let version = version.strip_prefix("bat ").unwrap();
+    let mut terminal = Terminal::open();
+    let mut command = prompting_bat();
+    command.env("LC_ALL", "C").env("LC_CTYPE", "C.UTF-8");
+    let mut process = terminal.start(command);
+    terminal.expect(&format!(r"(|\^-.-^/|) Bat {version}"));
+    terminal.expect("PROMPT> ");
+    terminal.type_keys("exit\r");
     assert_eq!(process.exit_code(), Some(0));
 }
 

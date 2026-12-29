@@ -42,6 +42,12 @@ automated input, output and exit-result collection; if screen-only programs
 cannot be automated reliably, mark them as manual rather than passing CI.
 Apply timeouts to boot, input, output capture, shutdown and cleanup.
 
+The Wine comparison requires exit status 0 by default. A case that
+intentionally exits with a nonzero status records that decimal value in a
+same-named `.status` file; allowed values are 0–123. Statuses 124 and above
+are reserved for timeout or runner failures and always fail the comparison.
+Matching output alone is not sufficient.
+
 **Acceptance:** A reproducible, legally supplied DOS reference runs a small
 non-destructive batch fixture; results and failures are captured with bounded
 timeouts. Comparison identifies the selected reference instead of treating
