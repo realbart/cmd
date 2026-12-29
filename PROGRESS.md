@@ -2,35 +2,38 @@
 
 ## Current situation (2026-12-29)
 
-The daemon design is dropped. The specifications describe the new design; the
-code still is the old one. Read [history](specifications/00-history.md) first.
-The last daemon version is commit `6a79fef`, which also holds the earlier
-progress notes.
+Done:
 
-No code has changed since. `bash scripts/test.sh` runs all checks (container
-tests, host build, real-`pwsh` terminal test) and passed for the old code.
+- [Remove the daemon design](specifications/03-launcher-and-processes/01-remove-daemon.md).
+  `bat` runs `sh` directly on the caller's terminal or streams. The last daemon
+  version is commit `6a79fef`.
+- "Finding the DOS directory" in
+  `09-memory-packaging-and-compatibility/07-installation-layout.md`. `build.rs`
+  builds `commands/cmd.rs` as `dos/cmd.exe` (mode 0644) next to `bat`.
+  `src/module_file.rs` recognizes it from its ELF symbol table: the data
+  `bat_cmd_module` with the interface version, and the function
+  `bat_cmd_execute`. `src/dos_directory.rs` searches for it.
+
+There is no batch interpreter or module loader yet.
+
+`bash scripts/test.sh` passes: 15 tests in the container (offline, vendored
+`libc`), the host build and the real-`pwsh` terminal test. The four tests in
+`tests/dos_directory.rs` failed before the change, as expected.
+
+Limitations:
+
+- Recognition only knows 64-bit little-endian ELF, so on macOS and Windows
+  `bat` would find no `cmd.exe`.
+- The skipping of files owned by another user is not tested; it needs a second
+  user.
+- `execute` in `cmd.exe` has no context or arguments yet; that interface is
+  still to be designed.
+- A nested `bat` puts the DOS directory in `PATH` once more.
+- `cargo install` would install `bat` without `dos/`.
 
 ## Next action
 
-[Remove the daemon design](specifications/03-launcher-and-processes/01-remove-daemon.md),
-in small tested steps:
-
-1. Add the vendored `libc` crate and the platform module. Check that the
-   offline container build finds it. `libc` 0.2.178 is in the host's cargo
-   cache, so vendoring on the host should work without network access
-   (not tried yet).
-2. New `bat` that runs `sh` directly on the caller's terminal or streams, with
-   the existing options. Write its tests first, reusing the PTY helpers.
-3. Delete `batd`, `bat-session`, the old library code and their tests; adapt
-   `scripts/`, `Cargo.toml` and `.idea/runConfigurations`.
-
-After that:
-
-1. A recognizable `cmd.exe` as build output, and the search for it at start
-   (`09-memory-packaging-and-compatibility/07-installation-layout.md`,
-   "Finding the DOS directory"). Design the marker and method with a view to
-   the later module interface.
-2. Parsing and tokenizing of command lines, then session state.
+Parsing and tokenizing of command lines, then session state.
 
 ## Decisions (user)
 

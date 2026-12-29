@@ -9,14 +9,10 @@ path = "src/lib.rs"
 
 [dependencies]
 
+# Vendored in `vendor/` (see `.cargo/config.toml`), so builds need no network.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [[bin]]
 name = "bat"
 path = "src/bin/bat.rs"
-
-[[bin]]
-name = "batd"
-path = "src/bin/batd.rs"
-
-[[bin]]
-name = "bat-session"
-path = "src/bin/session.rs"

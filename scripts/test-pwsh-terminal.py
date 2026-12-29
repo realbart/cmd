@@ -24,8 +24,7 @@ DEADLINE = 30
 
 def run(name, argv, typed=()):
     with tempfile.TemporaryDirectory() as home:
-        env = dict(os.environ, HOME=home, BAT_RUNTIME_DIR=os.path.join(home, "run"),
-                   BAT_IDLE_TIMEOUT_SECS="1", TERM="xterm-256color",
+        env = dict(os.environ, HOME=home, TERM="xterm-256color",
                    POWERSHELL_UPDATECHECK="Off", POWERSHELL_TELEMETRY_OPTOUT="1")
         pid, master = pty.fork()
         if pid == 0:
@@ -79,7 +78,6 @@ def run(name, argv, typed=()):
             os.kill(pid, signal.SIGKILL)
             os.waitpid(pid, 0)
         os.close(master)
-        time.sleep(1.5)  # let the isolated daemon reach its idle timeout
 
         ok = sent_exit and status == 0
         print("%-24s %s queries=%d terminal[%s] %s" % (

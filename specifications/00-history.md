@@ -1,8 +1,8 @@
 # 0. Current situation and how we got here
 
 Written on 2026-12-29, when the daemon design was dropped. The requirements are
-in [architecture](04-architecture.md); this page explains the code that still
-exists and has to be cleaned up.
+in [architecture](04-architecture.md). The cleanup described below was done on
+2026-12-29; [PROGRESS.md](../PROGRESS.md) has the current situation.
 
 ## History
 
