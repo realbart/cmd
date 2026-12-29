@@ -104,7 +104,7 @@ platform rejection as the requested message.
 
 ## Existing BAT prefix: observed prior art
 
-The existing [2,048-byte BAT prefix](../../../bat/prefix.bin) demonstrates
+The existing [2,048-byte BAT prefix](../../../../RiderProjects/bat/prefix.bin) demonstrates
 several paths in the same bytes:
 
 - It has an `MZ` prefix and a PE32 Windows console image. Static

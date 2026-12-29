@@ -4,6 +4,16 @@
 
 Done:
 
+- `bat`'s own prompt, first part of
+  `07-command-interpreter-and-batch/02-interactive-prompt.md`
+  (`src/interpreter/`). Without a command `bat` reads lines from the terminal or
+  redirected input, expands and parses them, and runs `ECHO`, `SET`, `CD`,
+  `EXIT`, `REM`, the operators, groups and host programs. `tests/session.rs`
+  and `tests/terminal.rs`.
+- Recorded `cmd.exe` behavior in `tests/reference/`, checked by
+  `tests/reference.rs`, `scripts/wine-reference.sh` and, on Windows,
+  `tests\reference\verify.cmd`; the rule is in `AI-setup/prompt.txt` and
+  `specifications/05-compatibility-and-sources.md`.
 - [Remove the daemon design](specifications/03-launcher-and-processes/01-remove-daemon.md).
   `bat` runs `sh` directly on the caller's terminal or streams. The last daemon
   version is commit `6a79fef`.
@@ -13,12 +23,61 @@ Done:
   `src/module_file.rs` recognizes it from its ELF symbol table: the data
   `bat_cmd_module` with the interface version, and the function
   `bat_cmd_execute`. `src/dos_directory.rs` searches for it.
+- The structure of a command line, first part of
+  `07-command-interpreter-and-batch/03-parser-and-expansion.md`:
+  `src/command_line/` turns a line or block into commands, `|`, `&&`, `||`,
+  `&`, groups and redirections, with quotes, `^` and `REM`. It works on bytes.
+- Percent expansion, second part of the same specification:
+  `src/expansion/` handles `%name%`, substrings, replacements and, for batch
+  files, `%0`-`%9`, `%~1`, `%*` and `%%`. `src/variables.rs` holds the
+  variables of a session.
 
 There is no batch interpreter or module loader yet.
 
-`bash scripts/test.sh` passes: 15 tests in the container (offline, vendored
-`libc`), the host build and the real-`pwsh` terminal test. The four tests in
-`tests/dos_directory.rs` failed before the change, as expected.
+`bash scripts/test.sh` passes: 48 tests in the container (offline, vendored
+`libc`), the host build and the real-`pwsh` terminal test.
+
+Prompt limitations (`-c`, `-k` and `PROGRAM` still use `sh`):
+
+- Pipes and redirections are refused; `sh -c "..."` works meanwhile.
+- No history, completion or line editing; wildcards reach programs unexpanded.
+- No virtual paths or drive letters; `CD` and `%PATH%` show native paths.
+- `cmd` and `command` are not handled yet; no `%ERRORLEVEL%`, `%CD%`, `SET /A`
+  or `SET /P`; `@(` is not handled.
+- Names differing only in case (`http_proxy`, `HTTP_PROXY`) share a lookup.
+- `ECHO` resets the status to 0, and output ends lines with LF; not verified.
+- Redirected input shows no prompt or echo, unlike `cmd.exe`.
+- `PROMPT` codes `$D`, `$T`, `$V`, `$N` and `$H` are missing.
+- Exit statuses are truncated to 8 bits.
+
+Expansion evidence: Microsoft does not describe these rules; they follow
+community knowledge, recorded in `tests/reference/expansion.bat` and checked
+with Wine 10.0. `%v:~x%` gives the whole value in Wine, which `bat` follows. An
+empty search text (`%v:=x%`) crashes Wine; `bat` treats that `%` as unmatched.
+To verify on Windows: `%v:~9%` of a six-character value is empty in `bat`, but
+Wine prints the last character, so `scripts/wine-reference.sh` reports that one
+difference.
+
+Expansion limitations:
+
+- `%~` with path modifiers (`%~dp0`, `%~$PATH:1`) is refused until virtual
+  paths exist.
+- `!VAR!`, `FOR` variables and dynamic variables (`%CD%`, `%ERRORLEVEL%`, ...)
+  are not there yet.
+- Substrings count Unicode characters; `cmd.exe` counts UTF-16 units, which
+  differs outside the Basic Multilingual Plane.
+
+Parser behavior not verified against a real `cmd.exe`:
+
+- `&&` binds tighter than `||` (community knowledge; Microsoft does not say).
+- `rem&x` splits at `&`, because `rem` must be followed by a delimiter.
+- A newline right after `|`, `&&` or `||` is an error without `^`.
+
+Parser limitations:
+
+- A group after `@` (`@(...)`) is not recognized yet.
+- A `^` newline between a closing `)` and the next operator is refused.
+- Groups nest at most 64 deep (our own limit, against stack exhaustion).
 
 Limitations:
 
@@ -33,7 +92,10 @@ Limitations:
 
 ## Next action
 
-Parsing and tokenizing of command lines, then session state.
+Pipes and redirections at the prompt
+(`07-command-interpreter-and-batch/06-streams-and-pipelines.md`): the parser
+already recognizes them. The parser points above can be checked by adding
+cases to `tests/reference/`.
 
 ## Decisions (user)
 

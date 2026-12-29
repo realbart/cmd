@@ -1,0 +1,2 @@
+# cmd.exe and fc expect Windows line endings.
+tests/reference/* text eol=crlf

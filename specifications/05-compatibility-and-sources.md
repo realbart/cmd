@@ -28,9 +28,12 @@ compatibility profile when their behavior conflicts with the modern default.
 
 Modern Windows CMD behavior is the default target. In a conflict with DOS or
 Windows 95, do not claim that both behaviors are identical: document the
-difference and use a separate explicit legacy profile when needed. For now,
-research version-appropriate documentation rather than running emulator or
-reference-machine experiments. Search for additional public sources when
+difference and use a separate explicit legacy profile when needed. Research
+version-appropriate documentation first. The locally installed
+[DOSBox](#dosbox) may be used to check DOS behavior, and [Wine](#wine-cmd) to
+settle what the documentation leaves unclear about `cmd.exe`; no step may
+require either, and no other emulator or reference machine is set up. Search
+for additional public sources when
 needed. Gemini may suggest leads when separately configured, but verify its
 claims against the cited documentation; it is not itself a behavioral
 reference. Send only public command, option and version information to
@@ -46,6 +49,111 @@ An example of why this matters: the older plans describe interactive
 effect outside batch files. This is a test case and profile decision, not a
 resolved fact about DOS 7. Likewise, old suggestions about undefined-variable
 expansion, label length and fixed nesting limits require reference validation.
+
+## Local references
+
+Several references exist outside this repository. None is a requirement: the
+specifications and Windows behavior lead. A missing reference is not a blocker
+as long as the behavior is documented elsewhere.
+
+### Earlier C# implementation
+
+`/home/bart/RiderProjects/bat/` is the user's own earlier work (also
+`https://github.com/realbart/bat`). It may be read and translated to Rust.
+Especially useful:
+
+| Subject | Files |
+|---|---|
+| Mapping the host file system to drives | `Context/IFileSystem.cs`, `Context/FileSystem.cs`, `Context/BatPath.cs`, `BatD.Linux/Context/Ux/UxFileSystemAdapter.cs`, `BatD.Windows/Context/Dos/DosFileSystem.cs` |
+| Environment variables and path translation | `Context/Files/PathTranslator.cs`, `BatD.Linux/Context/Ux/UxContextAdapter.cs`, `Context/Context.cs` |
+| Their expected behavior | `UnitTests/`, `UnitTests.Linux/`, `UnitTests.Windows/` |
+
+The C# version still relies on the daemon `BatD`. **Do not take that over.** It
+was only an optimization for .NET, to load the runtime once. In the Rust version
+it would add nothing but complexity and problems (see
+[history](00-history.md)). When translating code that lives in `BatD*` or goes
+through the daemon, keep the behavior and drop the client/server split, its
+protocol and the relaying of input and output. Other .NET specifics do not apply
+either, and where the C# version differs from these specifications, the
+specifications lead.
+
+### FreeDOS
+
+`https://gitlab.com/FreeDOS` holds a reference implementation of DOS. The
+command interpreter is `FreeDOS/base/freecom`; external commands have their own
+repository, mostly `FreeDOS/base/<command>`. Local clones live in
+`/home/bart/references/freedos/<name>`; `freecom` is there (its sources are in
+`SOURCE/FREECOM/`, with internal commands in `cmd/` and the interpreter in
+`shell/`). Clone others when needed, if there is network access:
+
+```sh
+git clone --depth 1 https://gitlab.com/FreeDOS/base/<name>.git \
+  /home/bart/references/freedos/<name>
+```
+
+FreeDOS is mostly GPL-licensed. Study behavior, but do not copy or translate its
+code, help texts or messages into this project, and keep the clones outside the
+repository. It shows DOS behavior, not Windows `cmd.exe` behavior: record what
+is learned from it as FreeDOS evidence, and let current Microsoft documentation
+win where they differ.
+
+### DOSBox
+
+`/usr/bin/dosbox` (0.74-3, reports DOS 5.00) runs without a window. Mount a
+temporary directory, redirect the output to a file there and read it
+afterwards:
+
+```sh
+SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy timeout 60 dosbox \
+  -c "mount c $dir" -c "c:" -c "ver > VER.TXT" -c "exit"
+```
+
+Its built-in shell and commands are DOSBox's own imitation, not MS-DOS, so they
+are weak evidence. Real DOS programs can run in it, when legally obtained; do
+not copy them into the repository. It says nothing about `cmd.exe` syntax: `&`,
+for instance, is ordinary text to its shell. Record what is learned as DOSBox
+evidence, naming the program that was run.
+
+### Wine cmd
+
+`wine cmd` may be used as a reference when the specifications, including
+Microsoft's online documentation, do not make a behavior clear. It is a
+reimplementation, not Windows: record what is learned as Wine evidence with its
+version, and let documentation or a real `cmd.exe` win where they differ. Use a
+temporary prefix, so the user's own Wine setup is not touched:
+
+```sh
+WINEPREFIX="$dir/prefix" WINEDEBUG=-all DISPLAY= WAYLAND_DISPLAY= \
+  timeout 150 wine cmd /c "echo a & echo b" </dev/null
+```
+
+Wine is LGPL-licensed. As with FreeDOS, observe behavior only; do not copy its
+code or texts.
+
+`scripts/wine-reference.sh FILE.bat` does this for a batch file.
+
+## Recorded behavior
+
+Behavior taken from any external source is recorded as input and expected output
+in a test, so that it can be checked again later.
+
+`cmd.exe` behavior is recorded in `tests/reference/`:
+
+- `NAME.bat` prints one numbered line per case. A `rem Source:` line says where
+  the expectation comes from and whether real Windows has verified it.
+- `NAME.out` holds the expected output. Where a source differs from what is
+  expected of Windows, the expectation wins and a `rem` line says so.
+
+The same files are used three ways:
+
+| Check | Command |
+| --- | --- |
+| bat | `tests/reference.rs`, part of `scripts/test.sh` |
+| wine | `scripts/wine-reference.sh` |
+| real Windows | `tests\reference\verify.cmd` |
+
+When Windows differs, correct `NAME.out`, see the test fail, then correct the
+code.
 
 ## Sources consulted
 
@@ -75,11 +183,11 @@ expansion, label length and fixed nesting limits require reference validation.
   and [.NET publishing](https://learn.microsoft.com/en-us/dotnet/core/deploying/):
   historical research for the rejected managed-runtime alternative; not
   requirements for the selected Rust implementation.
-- Local prior art: [implementation plan](../../bat/IMPLEMENTATION_PLAN.md),
-  [architecture](../../bat/docs/Architecture.md),
-  [execution roadmap](../../bat/docs/EXECUTION_ROADMAP.md),
-  [unit tests](../../bat/docs/UnitTests.md) and every Markdown file under
-  [steps](../../bat/docs/steps/). These were reviewed as proposals, not
+- Local prior art: [implementation plan](../../../RiderProjects/bat/IMPLEMENTATION_PLAN.md),
+  [architecture](../../../RiderProjects/bat/docs/Architecture.md),
+  [execution roadmap](../../../RiderProjects/bat/docs/EXECUTION_ROADMAP.md),
+  [unit tests](../../../RiderProjects/bat/docs/UnitTests.md) and every Markdown file under
+  [steps](../../../RiderProjects/bat/docs/steps/). These were reviewed as proposals, not
   adopted wholesale.
 
 Google search was attempted but returned a JavaScript challenge; accessible

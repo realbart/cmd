@@ -26,8 +26,8 @@ construct an isolated case-insensitive session environment:
    drop an entry without a documented, observable error.
 
 This adapts the earlier
-[PATH translator](../../../bat/Context/Files/PathTranslator.cs) and
-[DOS-directory prepend](../../../bat/BatD/DaemonServer.cs); their
+[PATH translator](../../../../RiderProjects/bat/Context/Files/PathTranslator.cs) and
+[DOS-directory prepend](../../../../RiderProjects/bat/BatD/DaemonServer.cs); their
 process-global environment mutation and silent removal of unmapped/empty
 entries are not requirements. A nested interpreter takes its parent's
 environment instead of importing or injecting PATH again.

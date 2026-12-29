@@ -18,6 +18,38 @@ Work in this order:
   If its safeguards cannot be enforced, block the work rather than modifying
   the shared workspace unsafely.
 
+Local references, described under "Local references" in
+specifications/05-compatibility-and-sources.md (read it before work on file
+system mapping, environment variables, parsing or commands):
+- /home/bart/RiderProjects/bat/: the user's earlier C# implementation, with
+  file system mapping and environment variables including path translation.
+  It may be translated; the specifications lead where they differ. It still
+  needs a daemon (BatD): never take that over. It only optimized .NET startup
+  and here adds needless complexity and problems. Take the behavior, not the
+  client/server split.
+- https://gitlab.com/FreeDOS: a DOS reference implementation, cloned into
+  /home/bart/references/freedos/<name> (freecom is there). You may clone what
+  you need if the network is available. Study behavior only: do not copy its
+  GPL code or texts, and never clone into the repository.
+- /usr/bin/dosbox: for checking DOS behavior, headless and with a timeout. Its
+  own shell only imitates DOS, and it says nothing about cmd.exe syntax.
+- `wine cmd`: may be used as a reference for cmd.exe behavior when the
+  specifications, including Microsoft's online documentation, are not clear.
+
+Record behavior taken from wine or another external source:
+- Every behavior that you take from `wine cmd`, DOSBox, FreeDOS, the C#
+  implementation or online documentation gets its input and expected output in
+  a unit test, in the same step.
+- cmd.exe behavior goes in tests/reference, so that it can be verified on real
+  Windows: a case NAME.bat that prints one numbered line per case, and NAME.out
+  with the expected output. The case names its source in a `rem Source:` line
+  and says whether Windows has verified it. tests/reference.rs checks bat
+  against these files; do not repeat the expected values in Rust.
+- `scripts/wine-reference.sh` compares all cases with wine, and
+  tests/reference/verify.cmd does the same on Windows.
+- When real behavior turns out to differ, correct the expected output first,
+  see the test fail, then correct the code.
+
 At the start of each iteration:
 1. Read PROGRESS.md in the repository root. Inspect the relevant specifications, actual
    files, and recorded evidence; do not trust status labels alone. Determine
@@ -77,8 +109,9 @@ timeouts in the test or runner so they are retained for future regressions.
 Do not weaken tests or invent passing results. Record missing platforms and
 dependencies.
 
-This container has no external network. Use available documentation to
-resolve ambiguities; do not require or run an emulator or reference VM.
+This container has no external network unless a command shows otherwise. Use
+available documentation to resolve ambiguities. Apart from the local DOSBox
+and Wine above, do not require or run an emulator or reference VM.
 Record a blocker if required evidence is unavailable. Do not attempt to
 provision hosts, obtain credentials, publish, push, or commit. Do not modify
 AI-setup or security controls as part of bat product implementation. Do not

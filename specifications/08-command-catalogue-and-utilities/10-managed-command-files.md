@@ -48,7 +48,7 @@ including resolving to the product interpreter inside its own prompt.
    to the separate native-execution and authorization contracts.
 
 This adapts the earlier
-[BAT plan](../../../bat/IMPLEMENTATION_PLAN.md), which proposed loading
+[BAT plan](../../../../RiderProjects/bat/IMPLEMENTATION_PLAN.md), which proposed loading
 utilities such as `SUBST` and `XCOPY` as libraries and calling an alternate
 `Main(IContext, params string[])`. A versioned contract and instance
 lifetime must be specified and tested; the precise interface is not yet

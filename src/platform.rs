@@ -2,8 +2,12 @@
 
 #![cfg(unix)]
 
-use std::fs::Metadata;
-use std::io;
+use std::ffi::OsString;
+use std::fs::{File, Metadata};
+use std::io::{self, Read};
+use std::mem::ManuallyDrop;
+use std::os::fd::FromRawFd;
+use std::os::unix::ffi::OsStringExt;
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::process::ExitStatusExt;
 use std::process::{Command, ExitStatus};
@@ -27,12 +31,44 @@ pub fn is_protected(metadata: &Metadata) -> bool {
 static CHILD: AtomicI32 = AtomicI32::new(NONE);
 /// A signal that arrived before the command existed.
 static PENDING: AtomicI32 = AtomicI32::new(NONE);
+/// The signal that asked `bat` to end while a command was running.
+static ENDING: AtomicI32 = AtomicI32::new(NONE);
+
+/// The bytes of a name or value of the operating system.
+pub fn into_bytes(text: OsString) -> Vec<u8> {
+    text.into_vec()
+}
+
+pub fn to_os(bytes: &[u8]) -> OsString {
+    OsString::from_vec(bytes.to_vec())
+}
+
+/// Standard input without a buffer, so that programs find what was not read.
+pub fn standard_input() -> impl Read {
+    // SAFETY: the descriptor stays open for the whole process, and `ManuallyDrop`
+    // keeps the file from closing it.
+    StandardInput(ManuallyDrop::new(unsafe { File::from_raw_fd(libc::STDIN_FILENO) }))
+}
+
+struct StandardInput(ManuallyDrop<File>);
+
+impl Read for StandardInput {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        self.0.read(buffer)
+    }
+}
+
+/// The exit status for `bat` if it was asked to end while a command ran.
+pub fn end_requested() -> Option<i32> {
+    let signal = ENDING.load(Ordering::SeqCst);
+    (signal != NONE).then_some(SIGNAL_STATUS_BASE + signal)
+}
 
 /// Runs a program on the caller's terminal or streams and returns its exit status,
 /// leaving the terminal as it was before.
 pub fn run_in_foreground(command: &mut Command) -> io::Result<i32> {
     let _terminal = TerminalGuard::capture();
-    let _signals = SignalGuard::install()?;
+    let _signals = SignalGuard::for_command()?;
     let mut child = command.spawn()?;
     CHILD.store(child.id() as i32, Ordering::SeqCst);
     forward(PENDING.swap(NONE, Ordering::SeqCst));
@@ -53,6 +89,7 @@ extern "C" fn forward(signal: libc::c_int) {
     if signal == NONE {
         return;
     }
+    ENDING.store(signal, Ordering::SeqCst);
     match CHILD.load(Ordering::SeqCst) {
         NONE => PENDING.store(signal, Ordering::SeqCst),
         // SAFETY: `kill` is async-signal-safe and takes no pointers.
@@ -65,23 +102,43 @@ extern "C" fn forward(signal: libc::c_int) {
 /// The terminal sends these to the command as well; `bat` only has to survive them.
 extern "C" fn outlive(_: libc::c_int) {}
 
-/// Handles signals while a command runs. Caught signals, unlike ignored ones, are
-/// reset to their default in the command.
+/// Keeps Ctrl+C from ending a session at its prompt. It interrupts the read, so
+/// that the session can start a new line.
+pub struct SessionSignals {
+    _guard: SignalGuard,
+}
+
+impl SessionSignals {
+    pub fn install() -> io::Result<Self> {
+        let handlers: [(libc::c_int, Handler); 2] =
+            [(libc::SIGINT, outlive), (libc::SIGQUIT, outlive)];
+        SignalGuard::install(&handlers, 0).map(|guard| Self { _guard: guard })
+    }
+}
+
+type Handler = extern "C" fn(libc::c_int);
+
+/// Handles signals until it is dropped. Caught signals, unlike ignored ones, are
+/// reset to their default in commands.
 struct SignalGuard {
     previous: Vec<(libc::c_int, libc::sigaction)>,
 }
 
 impl SignalGuard {
-    fn install() -> io::Result<Self> {
-        type Handler = extern "C" fn(libc::c_int);
+    /// The handlers that protect `bat` while a command runs.
+    fn for_command() -> io::Result<Self> {
         let handlers: [(libc::c_int, Handler); 4] = [
             (libc::SIGINT, outlive),
             (libc::SIGQUIT, outlive),
             (libc::SIGHUP, forward),
             (libc::SIGTERM, forward),
         ];
+        Self::install(&handlers, libc::SA_RESTART)
+    }
+
+    fn install(handlers: &[(libc::c_int, Handler)], flags: libc::c_int) -> io::Result<Self> {
         let mut guard = Self { previous: Vec::new() };
-        for (signal, handler) in handlers {
+        for &(signal, handler) in handlers {
             let previous = current_action(signal)?;
             // Whoever started `bat` wants this signal ignored, also by the command.
             if previous.sa_sigaction == libc::SIG_IGN {
@@ -90,7 +147,7 @@ impl SignalGuard {
             // SAFETY: an all-zero `sigaction` is valid: no flags and an empty mask.
             let mut action: libc::sigaction = unsafe { std::mem::zeroed() };
             action.sa_sigaction = handler as libc::sighandler_t;
-            action.sa_flags = libc::SA_RESTART;
+            action.sa_flags = flags;
             set_action(signal, &action)?;
             guard.previous.push((signal, previous));
         }

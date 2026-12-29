@@ -12,16 +12,17 @@ const CANNOT_START: u8 = 127;
 const HELP: &str = "\
 Usage: bat [-c <COMMAND> | -k <COMMAND> | PROGRAM [ARGS]...]
 
-Without a command, bat starts an interactive shell, or reads commands from
-standard input when that is redirected.
+Without a command, bat shows a prompt, or reads command lines from standard
+input when that is redirected. These lines are cmd.exe syntax: ECHO, SET, CD,
+EXIT, the operators &, && and ||, command blocks and programs. Pipes and
+redirections are not supported there yet.
 
 Command forms:
   -c <COMMAND> [ARGS]...   Run a command string and exit; ARGS become $1, $2, ...
   -k <COMMAND> [ARGS]...   Run a command string, then stay in the shell
   PROGRAM [ARGS]...        Run one program with exactly these arguments
 
-The command language is currently that of `sh`; the batch interpreter is not
-implemented yet.
+The command language of -c and -k is still that of `sh`.
 
 bat needs its cmd.exe in the directory of its own program file or below it, and
 puts the directory that holds it in front of PATH.
