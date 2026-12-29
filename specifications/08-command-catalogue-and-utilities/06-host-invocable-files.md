@@ -12,8 +12,8 @@ where possible and explicitly report unsupported combinations. See
 **Acceptance:** Invoke the same utility through the host's `bat` launcher
 and from within BAT with spaces, quotes, empty args, redirected binary I/O
 and nonzero exit. Verify real on-disk entries, absent Unix execute bits,
-missing/deleted files, missing daemon and missing modules. No utility call
-requires another daemon or a duplicate full filesystem implementation.
+missing/deleted files and missing modules. No utility call
+requires a daemon or a duplicate full filesystem implementation.
 Test mistaken `.exe` and `.com` execution under Windows and Wine as specified
 in the native-module step; an unverified or impossible diagnostic remains
 an acceptance gap.

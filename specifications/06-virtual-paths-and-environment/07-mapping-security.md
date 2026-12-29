@@ -1,11 +1,9 @@
 # Mapping security and identity
 
-**Result:** Each daemon authenticates same-user callers and owns a per-user
-mapping registry. System defaults are overlaid by user configuration; runtime
-changes are shared only within that user's daemon. Resolve filesystem
-operations under the caller's identity; a mapping is not a sandbox or access
-grant. Account for symlinks, mapping races and endpoint ownership.
+**Result:** Mappings and shared state belong to one user. The product runs under
+that user's identity, without elevation; a mapping is not a sandbox or access
+grant. Account for symlinks, mapping races and ownership of the state files.
 
-**Acceptance:** A two-user test proves separate daemons and mapping views,
-denial of cross-user connections and denial of filesystem access not granted
-by the OS. No race or stale endpoint grants another user's privileges.
+**Acceptance:** A two-user test proves separate mapping views, denial of access
+to the other user's state and of file-system access not granted by the OS.
+Substituted or unsafely owned state files are rejected.

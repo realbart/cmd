@@ -1,7 +1,7 @@
 # Major step 9: memory, packaging and compatibility
 
-Minimize memory with a shared execution host where safe, small
-native clients and on-demand utilities. Measure the complete process tree
+Minimize memory with shared code, small
+binaries and on-demand utilities. Measure the complete process tree
 rather than assuming runtime code pages or loaded assemblies behave a
 particular way.
 

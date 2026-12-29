@@ -4,7 +4,7 @@
 
 Implement product command files containing native Rust utility modules.
 Invocation inside the product loads and instantiates the payload in the
-existing user's execution host. The host provides the common virtual
+interpreter process. The interpreter provides the common virtual
 filesystem and other session services, so utilities do not each contain a
 complete implementation. On Unix these `.exe`/`.com` files are installed
 without execute permission; normal host-shell execution is not required.
@@ -21,8 +21,41 @@ The prefix may differ by operating system and CPU architecture. A 512-byte
 prefix is a size target to investigate, not an assumed achievable size on
 every platform. The layout must identify its version, target, payload
 location and length without assuming a fixed size for every future version.
-Only explicitly trusted artifacts are loaded into the shared host; extension
+Only explicitly trusted artifacts are loaded into the interpreter; extension
 and filename alone establish neither trust nor format.
+
+## Division of work and module contract
+
+`bat` holds the interpreter, the internal commands such as `DIR`, `CD` and
+`SET`, the session state and the general services. An external command has its
+own code in its command file and one `execute` entry: context and arguments in,
+exit status out. It runs in the calling process. Rust has no stable ABI, so we
+design a versioned interface for the entry and the context.
+
+The context gives a module the session state, streams and services of `bat`.
+General work lives there, so that no module implements it again: for example
+splitting arguments, parsing switches, showing `/?` help, expanding wildcards,
+resolving virtual paths and reporting errors. A module only defines which
+parameters it has and what they mean.
+
+`cmd.exe` and `command.com` are ordinary external commands with little code.
+Their `execute` parses their own parameters (such as `/c`, `/k` and `/d`) with
+the general parsing services and calls `start_interpreter` on the context.
+`bat` then starts **the program that is running now** as a new process:
+
+- never looked up through `PATH`; on Linux use `/proc/self/exe`, which is the
+  running image even if its file was moved or replaced, elsewhere
+  `std::env::current_exe()`, which gives only a path;
+- the DOS context is handed over and not translated again;
+- the caller waits and receives the exit status.
+
+A module therefore does not need to know where `bat` is, and copying or
+renaming `cmd.exe` works as for any other command. No special recognition of
+its name is needed. How the context is handed over is still to be designed.
+
+**Temporary, during development only:** until the loader exists, `bat` handles
+`cmd` and `command` itself. The step that delivers the loader removes this; it
+is not part of the finished product.
 
 ## Loading alternatives to prototype
 
@@ -58,8 +91,8 @@ or unrelated code.
 Use a versioned stable host-module ABI with explicit ownership, session
 context, I/O, cancellation and status. A loaded module is not a security or
 crash-isolation boundary; in-process cancellation is cooperative. Test
-hard timeouts inside disposable hosts rather than terminating a shared
-production daemon.
+hard timeouts inside disposable hosts rather than terminating a user's
+session.
 
 On unsupported platforms or versions, report a clear error when the product
 itself can inspect the file. Direct execution may be rejected before the
@@ -103,7 +136,7 @@ replacement works on Windows, DOS and Unix shells.
 ## Acceptance
 
 - On each available target, create `.exe` and `.com` command files with
-  native payloads. Verify invocation by the daemon, exact arguments, byte
+  native payloads. Verify invocation by the product, exact arguments, byte
   streams, errors and exit status. On Unix verify execute bits are absent
   and direct OS execution is refused; measure file sizes.
 - Exercise the chosen loader with relocations, imports, initialization,

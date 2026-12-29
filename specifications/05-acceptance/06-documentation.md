@@ -4,4 +4,4 @@
 command help, execution, test procedures and known compatibility limits.
 
 **Acceptance:** Users can reproduce documented startup, batch, interactive,
-mapping and shutdown scenarios.
+mapping and `START` scenarios.

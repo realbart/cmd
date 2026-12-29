@@ -1,6 +1,6 @@
 # Run the platform matrix
 
-**Result:** Run harness, daemon, client and end-to-end tests natively on the
+**Result:** Run harness, unit and end-to-end tests natively on the
 agreed Linux, Windows and macOS targets. Use a native Windows CI runner first;
 a Windows VM is optional for interactive desktop or specific configurations.
 WSL tests Linux and does not replace native Windows testing.

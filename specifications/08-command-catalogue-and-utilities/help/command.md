@@ -57,7 +57,7 @@ Already requested:
   `/k`; `/C` executes and exits, `/K` executes and then remains interactive.
 - The product's `cmd` inside its prompt launches its own interpreter
   context, not the OS's `cmd.exe`.
-- A new client invocation inherits the caller's environment, with the
+- A new `bat` invocation inherits the caller's environment, with the
   specified path translations. Shared mappings and per-session state retain
   their existing contracts.
 
@@ -72,9 +72,7 @@ input-buffer sizing and modern Unicode output.
 ### Agreed `/P` behavior
 
 Emulate a permanent interpreter: `EXIT` cannot close an interpreter started
-with `/P`. Client disconnection or daemon shutdown can still end that
-interpreter; `/P` does not keep the daemon alive after the last client
-disconnects or override the configured idle shutdown. This decision does not
+with `/P`. Closing the terminal still ends that interpreter. This decision does not
 yet specify `/P` interactions with `/C`, `/K`, batch control flow or nested
 interpreters; verify those against version-appropriate documentation before
 finalizing them.
@@ -104,7 +102,6 @@ Windows 95 merely because the same letter appears. For example, modern
   Include Linux, Windows and macOS product tests. Windows 95 reference
   experiments are deferred and are not a substitute for native platform
   tests.
-- Test that `EXIT` leaves a `/P` interpreter usable, that disconnect or
-  daemon shutdown can terminate it, and that after the last client disconnects
-  the daemon exits after its configured idle period. Bound all waits and
+- Test that `EXIT` leaves a `/P` interpreter usable and that closing the
+  terminal ends it. Bound all waits and
   cleanup; do not rely on `EXIT` to clean up a permanent interpreter.

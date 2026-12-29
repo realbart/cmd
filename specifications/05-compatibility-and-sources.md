@@ -3,10 +3,10 @@
 ## Evidence and precedence
 
 The old `bat` plans are design input, not a verified implementation or a
-single source of truth. They conflict on default drive (`C:`, `Z:`), daemon
-lifetime, shared mappings, and details of `GOTO`, expansion and `SETLOCAL`.
+single source of truth. They conflict on default drive (`C:`, `Z:`),
+shared mappings, and details of `GOTO`, expansion and `SETLOCAL`.
 The current user requirements take precedence: fresh Linux root `A:`, shared
-daemon mappings and configurable idle shutdown.
+`subst` mappings and no daemon.
 
 The ultimate functional reference is the
 [Microsoft Windows Commands index](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/windows-commands)

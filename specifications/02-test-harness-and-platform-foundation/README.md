@@ -2,7 +2,7 @@
 
 Build a reproducible harness for actual processes and PTY/ConPTY adapters.
 Every test and potentially blocking operation has a timeout, including cleanup.
-See [platform acceptance](../05-integration-idle-timeout-and-acceptance/05-run-platform-matrix.md)
+See [platform acceptance](../05-acceptance/05-run-platform-matrix.md)
 for native Linux, Windows and macOS execution.
 
 ## Testable steps

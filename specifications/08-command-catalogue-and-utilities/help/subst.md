@@ -11,11 +11,10 @@ SUBST drive: path
 SUBST drive: /D
 ```
 
-The product uses a separate shared drive-mapping authority per OS user.
-How `SUBST` interacts with that authority, existing mappings, concurrent
-sessions, permissions and daemon restart needs an explicit decision; do not
-silently assume a per-session or persistent mapping. A mapped directory is
-not automatically a block device.
+`SUBST` mappings are [shared state](../../04-shared-state/01-state-files.md) of
+one OS user and last until the machine restarts.
+How they interact with existing mounts and permissions needs an explicit
+decision. A mapped directory is not automatically a block device.
 
 Sources: [DOS-era SUBST](https://www.easydos.com/subst.html),
 [modern SUBST](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/subst),

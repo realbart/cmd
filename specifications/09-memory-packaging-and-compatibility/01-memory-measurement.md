@@ -1,7 +1,7 @@
 # Measure memory and startup
 
-**Result:** Establish reproducible cold/warm measurements for one idle daemon,
-one and multiple clients, active PTY hosts, nested `cmd` and representative
+**Result:** Establish reproducible cold/warm measurements for one and several
+concurrent sessions, nested `cmd` and representative
 utilities. Report process counts, private committed/private dirty memory and
 shared/proportional measures where the OS exposes them, plus resident memory,
 startup latency, OS, build, architecture and sampling method.

@@ -31,10 +31,8 @@ be writable only by an administrator. Otherwise report an error.
 Relative paths are resolved against the directory of the file that names them;
 a leading `~` means the user's home. Script and native paths are native paths.
 
-Daemon settings (mounts, exclusions, idle timeout, logging) are read when a
-daemon starts.
-Session settings (everything else) are read when a session starts, so a change
-applies to new sessions.
+All settings are read when `bat` starts, so a change applies to new sessions.
+Nested interpreters and `START` keep the settings of their parent.
 
 ## Format
 
@@ -81,15 +79,9 @@ remove=LD_PRELOAD
 ; also translate to virtual paths
 path_variables=MY_LIB_PATH
 path_prepend=A:\opt\tools
-
-[daemon]
-idle_timeout_seconds=3600
-log_level=warning
 ```
 
-`BAT_IDLE_TIMEOUT_SECS` overrides `idle_timeout_seconds`, within the limits of
-[idle configuration](04-idle-timeout-configuration.md). Environment settings
-are applied after the
+Environment settings are applied after the
 [environment import](../06-virtual-paths-and-environment/05-environment-import.md).
 
 ## Mount points and exclusions
@@ -131,6 +123,10 @@ H:\=/home
 An exclusion removes a native file or directory, with everything below it,
 through every mount, also when reached through a symlink:
 `native=~/.ssh`.
+
+Mounts and `-m` apply to the session that reads them and to its nested
+interpreters and `START`. Mappings to share with running sessions are made with
+`subst`; see [shared state](../04-shared-state/README.md).
 
 Hidden and excluded entries are not listed and behave as not found; creating
 something in their place is denied. A mount of an excluded native directory is

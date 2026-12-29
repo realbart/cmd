@@ -1,7 +1,7 @@
 # Major step 6: virtual paths and environment
 
-Implement a per-user shared mapping authority, DOS-style path resolution and
-a per-invocation environment derived from the calling process. System
+Implement mappings, DOS-style path resolution and a per-invocation environment
+derived from the calling process. System
 configuration supplies defaults that users may override. Mapping is an
 application-level view, not automatic native-program virtualization.
 

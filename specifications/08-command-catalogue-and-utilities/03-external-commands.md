@@ -2,7 +2,8 @@
 
 **Result:** Implement target external commands as on-disk files backed by
 trusted Rust-native modules, with explicit versioned I/O and context
-contracts and shared filesystem services.
+contracts and shared filesystem services; see the
+[module contract](11-native-prefixed-modules.md#division-of-work-and-module-contract).
 Prioritize file/text tools, mapping and interactive utilities; research
 device- or hardware-dependent commands independently.
 

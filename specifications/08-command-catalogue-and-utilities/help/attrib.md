@@ -44,4 +44,4 @@ The agreed Linux hidden-attribute behavior is specified
 [separately](../../06-virtual-paths-and-environment/08-linux-hidden-attributes.md).
 Other attributes, persistence, symlinks and permissions are not resolved by
 this draft. Test each supported attribute, combinations, wildcards, shared
-sessions, recursion, errors and daemon restart with bounded timeouts.
+sessions, recursion, errors and machine restart with bounded timeouts.

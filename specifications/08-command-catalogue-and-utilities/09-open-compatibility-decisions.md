@@ -18,7 +18,7 @@ below are decision leads, not a support inventory.
    deletion and replacement.
 3. **`ASSOC`, `FTYPE` and `REG`:** Linux has no Windows registry. Proposal:
    implement product-local state only, clearly separate from host file
-   associations; decide whether it survives daemon restart and whether
+   associations; decide whether it survives a machine restart and whether
    registry emulation is in scope. Windows registry views, types, permissions
    and native effects cannot be assumed equivalent.
 4. **Permissions and ownership (`ICACLS`, `TAKEOWN`):** Windows security

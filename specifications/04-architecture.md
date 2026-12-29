@@ -4,56 +4,51 @@ The implementation is **Rust throughout**, producing platform-specific
 native binaries. .NET and JVM designs are historical research, not build
 requirements. `bat` is the primary host launcher; inside the product, `cmd`
 resolves to the product interpreter rather than the Windows system shell.
+The previous design with a daemon is described in [history](00-history.md).
 
-## One daemon per user, sessions and identity
+## One program, no daemon
 
-There is at most one active shared `batd` per OS user. On Linux, user A's
-clients must never connect to user B's daemon: it runs with B's filesystem
-privileges. Use the same per-user isolation model on macOS and Windows. The
-shared daemon is the only mapping and session authority for its user, across
-that user's clients and installations. Concurrent startup is race-safe;
-incompatible daemon versions or competing installations report an explicit
-conflict rather than creating duplicate authorities.
+There is no daemon, no session host and no local protocol. The only installed
+files are `bat` and command files that DOS also has. Libraries and crates are
+linked in and add no files. The `libc` crate is approved; any other dependency
+needs a user decision.
 
-The exception is an account without a usable home directory: each outermost
-invocation then gets a private daemon that ends with it. See the
-[per-user singleton](03-server-and-sessions/12-per-user-singleton.md).
+```text
+terminal -> bat (interpreter) -> programs on the same terminal
+                   |
+                   +-- shared state files
+```
 
-A top-level `bat` invocation outside an existing product session connects to
-or starts the caller's `batd`, imports the caller's environment and creates
-one new session. Each interactive session has its own native session-host
-process as previously required. That process owns the terminal attachment;
-native foreground programs use PTY/ConPTY and ordinary OS child processes.
-Noninteractive calls use byte streams without allocating a terminal.
+Each top-level `bat` is one independent process. It prepares the DOS context
+and runs the interpreter; see
+[launch the interpreter](03-launcher-and-processes/02-launch-interpreter.md).
+Programs inherit its terminal or streams; see
+[processes and streams](03-launcher-and-processes/03-processes-and-streams.md).
 
-Invoking product `bat` or `cmd` from inside an existing session reuses that
-session and the same user's daemon. It may create a nested interpreter frame
-or child scope where required by batch semantics, but not another session.
-Running a batch file is not itself a new session. See
-[nested sessions](07-command-interpreter-and-batch/08-nested-bat-sessions.md).
+The operating system loads the code of a binary or module once and shares it
+between processes, so only the data of a session costs memory per process.
+This holds only while all processes load the same file, not private copies.
 
-Daemon and clients run under the same OS identity, without elevation. Protect
-endpoint discovery, directory ownership, locks and IPC permissions and
-authenticate peer credentials on connection; do not rely solely on endpoint
-names or environment variables. Reject cross-user, forged, stale or
-incompatible connections. Product-level isolation does not hide processes
-from ordinary OS tools such as `ps`.
+## Nested interpreters
+
+A nested `cmd` is a new process, as on Windows: the `cmd.exe` module asks the
+running program to start itself
+([module contract](08-command-catalogue-and-utilities/11-native-prefixed-modules.md#division-of-work-and-module-contract)).
+It gets a copy of the
+environment and the current directories, its changes do not return, and `exit`
+closes only itself. Running or calling a batch file starts no process.
 
 ## Context and mappings
 
 An optional system-wide configuration provides defaults; a user's
-configuration overrides them. At startup each user's daemon creates its own
-runtime mapping registry from those settings. Fresh Linux defaults map `/`
-to `A:`. Runtime mapping additions or overrides affect all sessions attached
-to that user's daemon, never another user's daemon. Unless a future feature
-states otherwise they are not persisted across daemon shutdown.
+configuration overrides them. Fresh Linux defaults map `/` to `A:`. Each
+process builds its mounts at start. `subst` mappings and file attributes are
+[shared state](04-shared-state/README.md) of one user, never of another.
 
-Each session owns its environment, per-drive current directories, batch state,
-streams and cancellation. Mapping updates are atomic and each filesystem
-operation observes one consistent per-user version. Import the **invoking
-client's** current environment and CWD, translate recognized path variables,
-and add the installed DOS command directory to the session's virtual `PATH`.
-Do not modify the invoking shell's environment or process-global daemon
+Each interpreter owns its environment, per-drive current directories and batch
+state. Import the **invoking process's** environment and current directory,
+translate recognized path variables, and add the installed DOS command
+directory to the virtual `PATH`. Do not modify the invoking shell's
 environment. See
 [environment initialization](06-virtual-paths-and-environment/05-environment-import.md).
 
@@ -61,7 +56,7 @@ environment. See
 
 Product-supplied external commands are real files with `.exe` or `.com`
 names. They contain platform-specific Rust/native utility modules, loaded on
-demand under a versioned host ABI; virtual filesystem, session state and I/O
+demand under a versioned host ABI; virtual file system, session state and I/O
 are shared services, not copied complete implementations per file. On Unix,
 installed DOS command files are **not executable**. They are found and
 interpreted by the product, not launched by the host shell. When a command
@@ -76,18 +71,15 @@ secure temporary files, in
 Only trusted product modules execute in-process. Arbitrary host executables
 remain separate OS processes; extensions alone do not establish trust.
 Measure whole-process-tree memory. A loaded module is not a sandbox, and
-native code cannot be forcibly cancelled safely in a shared host.
+native code cannot be forcibly cancelled safely in a shared process.
 
-## Transport and installation
+## Platforms and installation
 
-Local IPC uses authenticated peers, bounded versioned framing, backpressure
-and distinct session identity. Native child re-entry into an existing
-session must not trust an environment variable or guessed session ID alone.
-PTY/ConPTY ownership, signals and reentrant I/O require native platform
-tests. Never delete an endpoint solely because one connection fails.
+Operating-system specific code (terminal, process, signal, file locking) lives
+behind one platform module, so that another platform means another
+implementation. The product runs without elevation.
 
 Use the [platform installation layout](09-memory-packaging-and-compatibility/07-installation-layout.md).
-Starting a user's daemon and normal use must not require elevation or
-confirmation. Installation of shared files and defaults may require
-one-time administrative authorization; user-local installation must also
-be available.
+Normal use must not require confirmation. Installation of shared files and
+defaults may require one-time administrative authorization; user-local
+installation must also be available.

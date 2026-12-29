@@ -5,8 +5,8 @@
 Build a cross-platform, Windows-command-prompt-compatible environment: roughly
 the reverse of Cygwin. The central goal is a command prompt on Linux that
 behaves like the Windows command prompt and executes Windows batch files.
-The same product is also intended to run on macOS and Windows. Daemons,
-sessions, virtual paths, utilities and other architecture are means to this
+The same product is also intended to run on macOS and Windows. Virtual paths,
+utilities and other architecture are means to this
 goal, not replacements for interactive and batch compatibility.
 The ultimate functional reference is Microsoft's
 [Windows Commands documentation](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/windows-commands),
@@ -34,10 +34,10 @@ bat -k path/to/script.cmd
 bat -m c=/foo/bar -c path/to/script.cmd
 ```
 
-The product also provides a `cmd` launcher supporting `-c`/`-k` and Windows
-`/c`/`/k`. Use the product-qualified path when needed to distinguish it
-from the Windows system `cmd.exe`. `-c`/`/c` execute and exit;
-`-k`/`/k` execute and then enter the interactive prompt.
+The product's `cmd` is started through `bat`; there is no separate host
+launcher. Inside the product, `cmd` accepts `/c`/`/k` and `-c`/`-k`.
+`-c`/`/c` execute and exit; `-k`/`/k` execute and then enter the interactive
+prompt.
 
 Option style: `bat` itself takes Unix-style options only. Inside `bat`, and for
 the DOS commands including `cmd`, Windows behavior leads: `/` introduces a
@@ -45,21 +45,14 @@ switch, and `-` is accepted only where the Windows command accepts it.
 
 ## Architecture requirements
 
-- A thin Rust client detects and, if necessary, starts the caller's per-user
-  Rust daemon, connects, forwards terminal input including mouse reporting,
-  displays output, and preserves exit status and terminal state.
-- The daemon provides a separate command-prompt process for each client.
-  The proposed split between the native session process and shared
-  interpreter is specified in [architecture](04-architecture.md).
+- `bat` is a launcher: it prepares the DOS context and runs the product's
+  interpreter in the caller's terminal. There is no daemon; see
+  [architecture](04-architecture.md).
 - Within the product prompt, `cmd` resolves to the product's own command
   interpreter, not accidentally to the operating system's `cmd.exe`.
-- A top-level `bat` creates a session; nested `bat` or `cmd` within a
-  session does not create another session or daemon.
-- Interactive native programs such as bash and PowerShell must keep working
-  when terminal modes change. Linux and macOS use a PTY; Windows uses ConPTY
-  or an equivalent demonstrated solution.
-- After the last client disconnects, the daemon remains available for a
-  configurable idle period and then exits.
+- Interactive native programs such as bash and PowerShell must keep working.
+  They use the caller's terminal or streams directly.
+- The only installed files are `bat` and command files that DOS also has.
 - Internal commands are implemented inside the interpreter. Product-supplied
   external commands exist as `.exe` or `.com` files on disk and use shared
   services rather than duplicating the virtual filesystem. Their native Rust
@@ -77,9 +70,9 @@ switch, and `-` is accepted only where the Windows command accepts it.
   to the first free letter; on a fresh Linux configuration this is `A:`.
   `-m c=/foo/bar` supplies an explicit mapping.
 - System-wide configuration supplies mapping defaults, overridden by
-  user configuration. Each user's daemon initializes its own runtime
-  registry; updates are shared by that user's sessions, not other users.
-- Each new top-level session receives a copy of the invoking client's
+  user configuration. Each `bat` builds its mounts at start; `subst` mappings
+  are shared by the sessions of one user, not with other users.
+- Each new top-level session receives a copy of the invoking process's
   environment. Recognized path-valued variables are translated to virtual
   paths and the installed DOS directory is added to the session PATH;
   changes to a session's environment do not alter another session or the
@@ -89,10 +82,8 @@ switch, and `-` is accepted only where the Windows command accepts it.
 
 - Interactive commands and `.bat`/`.cmd` files run through the same interpreter,
   including quoting, batch control flow, redirection and exit status.
-- Explicit mappings are visible across the same user's sessions on the shared
-  daemon (see the
-  [private-daemon exception](03-server-and-sessions/12-per-user-singleton.md))
-  but not another user's daemon; per-session variables, current directories, input
+- `subst` mappings are visible across the same user's sessions but not to
+  another user; per-session variables, current directories, input
   and output remain isolated.
 - The test harness has bounded timeouts for every test and every potentially
   blocking operation, including cleanup. Native Linux, Windows and macOS
@@ -111,7 +102,7 @@ switch, and `-` is accepted only where the Windows command accepts it.
 ## Remaining decisions
 
 Exact DOS 7 edition and locale, supported command inventory, OS/architecture
-matrix, idle-time default, authorization and service deployment, root-letter
+matrix, root-letter
 collision policy, and some conflicting DOS/CMD behaviors require explicit
 decisions. Proposed defaults and testable decision gates are documented in
 the linked specifications; they are not claims of completed implementation.
