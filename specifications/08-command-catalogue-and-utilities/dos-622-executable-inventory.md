@@ -14,7 +14,9 @@ because they match the requested extensions. `.EX_` and `.CO_` are recorded
 as listed, not presented as directly runnable installed files. A basename may
 have several listed variants; installed names, dependencies, availability and
 Windows 95 behavior still need research. For each confirmed DOS command,
-its DOS 6.22 arguments and flags have first priority; their default behavior
+its DOS 6.22 arguments and flags have priority within the active command scope;
+the [scope order](README.md#implementation-order) defers broad external work.
+Their default behavior
 follows current Microsoft Windows documentation where applicable. Legacy
 behavior must not be inferred from modern documentation or vice versa.
 

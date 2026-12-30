@@ -1,7 +1,8 @@
 //! The internal commands.
 
-use super::paths;
+use super::{execute, labels, paths};
 use super::session::Session;
+use crate::command_line::without_echo_suppression;
 use crate::drives::PathError;
 use crate::text::fold;
 use crate::virtual_path::split_drive;
@@ -29,21 +30,17 @@ pub fn run(session: &mut Session, text: &[u8]) -> io::Result<bool> {
         b"CD" | b"CHDIR" => change_directory(session, rest)?,
         b"EXIT" => exit(session, rest),
         b"REM" => {}
+        b"CALL" => call(session, rest)?,
+        b"SHIFT" => shift(session, rest),
+        b"GOTO" => goto(session, rest),
+        b"SETLOCAL" => setlocal(session, rest),
+        b"ENDLOCAL" => session.end_scope(),
         _ => return Ok(false),
     }
     Ok(true)
 }
 
-/// `@` hides a line in a batch file; at a prompt it has no effect.
-pub fn without_echo_suppression(mut text: &[u8]) -> &[u8] {
-    while let [b'@' | b' ' | b'\t', rest @ ..] = text {
-        text = rest;
-    }
-    text
-}
-
 fn echo(session: &mut Session, rest: &[u8]) -> io::Result<()> {
-    session.status = 0;
     // The character after `echo` only separates it from the message.
     let (separator, message) = match rest.split_first() {
         Some((&separator, message)) => (separator, message),
@@ -65,7 +62,6 @@ fn echo(session: &mut Session, rest: &[u8]) -> io::Result<()> {
 }
 
 fn set(session: &mut Session, rest: &[u8]) -> io::Result<()> {
-    session.status = 0;
     let argument = rest.trim_ascii_start();
     if argument.starts_with(b"/") {
         session.fail("SET /A and SET /P are not supported yet.");
@@ -104,14 +100,14 @@ fn list_variables(session: &mut Session, prefix: &[u8]) -> io::Result<()> {
 }
 
 fn switch_drive(session: &mut Session, drive: char) {
-    session.status = 0;
+    session.set_status(0);
     let switched = session.drives.switch(drive);
     after_path_change(session, switched);
 }
 
 /// `CD [/D] [path]`, or with only a drive or nothing, shows a directory.
 fn change_directory(session: &mut Session, rest: &[u8]) -> io::Result<()> {
-    session.status = 0;
+    session.set_status(0);
     let (argument, switch) = split_drive_switch(rest);
     let typed = match paths::without_quotes(argument) {
         Ok(typed) => typed,
@@ -157,9 +153,70 @@ fn split_drive_switch(rest: &[u8]) -> (&[u8], bool) {
 /// `EXIT [/B] [status]`; without a number the last status is kept.
 fn exit(session: &mut Session, rest: &[u8]) {
     let mut argument = rest.trim_ascii();
+    let mut leave_batch = false;
     if let Some(after) = argument.strip_prefix(b"/b").or_else(|| argument.strip_prefix(b"/B")) {
         argument = after.trim_ascii_start();
+        leave_batch = session.batch_depth > 0;
     }
     let status = std::str::from_utf8(argument).ok().and_then(|text| text.parse().ok());
-    session.end(status.unwrap_or(session.status));
+    let status = status.unwrap_or(session.status());
+    if leave_batch {
+        session.set_status(status);
+        session.leave_batch();
+    } else {
+        session.end(status);
+    }
+}
+
+/// `CALL command`: runs the command, where a batch file returns to the caller.
+fn call(session: &mut Session, rest: &[u8]) -> io::Result<()> {
+    let command = rest.trim_ascii_start();
+    if command.starts_with(b":") {
+        session.fail("CALL to a label is not supported yet.");
+        return Ok(());
+    }
+    execute::run_text(session, command)
+}
+
+/// `GOTO label` moves to a label of the running batch file; `GOTO :EOF` leaves it.
+fn goto(session: &mut Session, rest: &[u8]) {
+    let label = labels::name(rest);
+    if label.is_empty() {
+        return session.fail(SYNTAX_ERROR);
+    }
+    if session.batch_depth == 0 {
+        let label = String::from_utf8_lossy(label);
+        return session.fail(&format!("The system cannot find the batch label specified - {label}"));
+    }
+    if fold(label) == b"EOF" && rest.trim_ascii_start().starts_with(b":") {
+        session.leave_batch();
+    } else {
+        session.request_jump(label);
+    }
+}
+
+/// `SHIFT [/n]`: moves the parameters of the running batch file down, from `%n` on.
+fn shift(session: &mut Session, rest: &[u8]) {
+    let from = match rest.trim_ascii() {
+        [b'/', digit @ b'0'..=b'9'] => usize::from(digit - b'0'),
+        _ => 0,
+    };
+    if let Some(arguments) = session.arguments.last_mut() {
+        arguments.shift(from);
+    }
+}
+
+/// `SETLOCAL [ENABLEDELAYEDEXPANSION | DISABLEDELAYEDEXPANSION]`.
+fn setlocal(session: &mut Session, rest: &[u8]) {
+    session.begin_scope();
+    if session.batch_depth == 0 {
+        return;
+    }
+    for word in rest.split(|byte| byte.is_ascii_whitespace()) {
+        match fold(word).as_slice() {
+            b"ENABLEDELAYEDEXPANSION" => session.delayed_expansion = true,
+            b"DISABLEDELAYEDEXPANSION" => session.delayed_expansion = false,
+            _ => {}
+        }
+    }
 }

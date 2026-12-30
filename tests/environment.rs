@@ -538,7 +538,7 @@ fn executable_text_reads_child_input_before_the_prompt_resumes() {
     fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
     let path = format!("{}:/usr/bin", root.join("bin").display());
     let output = session(&[], &root, Some(&path), "text-reader\npayload\necho later\n");
-    assert_eq!(output.status, 0, "{}", output.stderr);
+    assert_eq!(output.status, 7, "{}", output.stderr);
     assert_eq!(printed(&output), "input:payload\nlater\n");
 }
 

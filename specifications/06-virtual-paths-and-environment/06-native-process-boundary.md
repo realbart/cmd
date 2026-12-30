@@ -12,13 +12,12 @@ rules apply to all invocation forms. Make the native `bat` launcher discoverable
 to a child of a BAT session without changing the parent host shell. This lets
 that child re-enter its existing BAT session rather than create another one.
 
-The consistent session-context rule is not implemented for all routes yet.
-Currently top-level `PROGRAM [ARGS]...` runs native programs directly with
-the startup session environment and unmodified arguments. Executable text
-without an interpreter falls back to `/bin/sh`; that shell may change its
-environment.
-The `-c` and `-k` routes receive the startup session environment but still use
-`/bin/sh`, which can alter environment variables itself.
+Top-level `PROGRAM [ARGS]...` runs native programs directly with the startup
+session environment and unmodified arguments. The `-c` and `-k` forms run
+command text in a Bat interpreter session; native children they start receive
+that session's environment, and `-k` keeps its changes for commands read from
+standard input. Executable text without an interpreter still falls back to
+`/bin/sh`; that shell may change its environment.
 
 ## Native arguments containing paths
 

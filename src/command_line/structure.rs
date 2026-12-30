@@ -1,7 +1,7 @@
 //! Operators and groups, from loose to tight binding: `&`, `||`, `&&`, `|`.
 
 use super::cursor::Cursor;
-use super::{words, Node, ParseError};
+use super::{without_echo_suppression, words, Node, ParseError};
 
 /// Our own limit, so that absurd input cannot exhaust the stack.
 const MAX_GROUP_DEPTH: usize = 64;
@@ -67,6 +67,12 @@ impl<'a> Parser<'a> {
     /// A single command or a group.
     fn unit(&mut self) -> Result<Node, ParseError> {
         self.cursor.skip_delimiters();
+        let rest = self.cursor.rest();
+        let without_prefix = without_echo_suppression(rest);
+        if without_prefix.starts_with(b"(") {
+            self.cursor.advance(rest.len() - without_prefix.len());
+            return self.group();
+        }
         match self.cursor.peek() {
             None | Some(b'\n') => Err(ParseError::MissingCommand),
             Some(b'&') => Err(ParseError::Unexpected("&")),

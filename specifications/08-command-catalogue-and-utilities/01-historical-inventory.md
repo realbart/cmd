@@ -16,12 +16,14 @@ listings include compressed installer files, drivers, configuration and data,
 not just commands; distinguish these and verify installed executable names.
 The listings alone do not enumerate internal commands in `COMMAND.COM`.
 Inventory each command's DOS 6.22 arguments, flags and basic behavior as
-well as the command itself. Those DOS-present items have implementation
+well as the command itself. Within the active command scope, those DOS-present items have implementation
 priority over later-only flags and commands. Windows 95 additions form the
 next priority tier. Where applicable, use current Microsoft-documented
 Windows behavior for the selected items. Keep DOS 6.22, DOS 7 and modern
 Windows evidence separate; if a DOS command is absent from modern
 documentation, record it as a separately researched legacy item.
+The [scope order](README.md#implementation-order) prioritizes internal commands
+before broad external work, with an optional single proof-of-concept exception.
 See the [extension-filtered executable inventory](dos-622-executable-inventory.md)
 for disk provenance and exact-name Microsoft reference links.
 

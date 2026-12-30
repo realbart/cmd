@@ -17,6 +17,7 @@ use std::process::Command;
 
 const HOME_VARIABLE: &str = "HOME";
 const CURRENT_DIRECTORY_VARIABLE: &[u8] = b"CD";
+const ERROR_LEVEL_VARIABLE: &[u8] = b"ERRORLEVEL";
 
 /// `HOME` when that is an absolute path, as Linux programs expect, and otherwise
 /// that of the account.
@@ -30,13 +31,27 @@ fn home_directory() -> Option<PathBuf> {
 pub struct Session {
     pub variables: Variables,
     /// Folded names of the variables that differ from the inherited environment.
-    changed: BTreeSet<Vec<u8>>,
+    pub(super) changed: BTreeSet<Vec<u8>>,
     initial_native_path: Option<OsString>,
     pub drives: Drives,
-    /// The exit status of the last command.
-    pub status: i32,
+    /// The error level of the last command.
+    status: i32,
+    /// Whether the last command succeeded, independently of its error level.
+    command_succeeded: bool,
     /// Whether the prompt is shown (`ECHO ON`).
     pub echo: bool,
+    /// Whether `!name!` is expanded when a command runs.
+    pub delayed_expansion: bool,
+    /// The open `SETLOCAL` scopes, the innermost last.
+    pub(super) scopes: Vec<super::scope::Scope>,
+    /// The parameters of each running batch file, the innermost last.
+    pub(super) arguments: Vec<crate::expansion::Arguments>,
+    /// How many batch files run inside each other.
+    pub batch_depth: usize,
+    /// Set by `GOTO`: the label to move to, which stops the rest of the line.
+    jump: Option<Vec<u8>>,
+    /// Set by `EXIT /B`: the batch file that runs has to stop.
+    leaving_batch: bool,
     /// Set once the session has to end.
     exit: Option<i32>,
 }
@@ -61,7 +76,14 @@ impl Session {
             initial_native_path: imported_path.native,
             drives,
             status: 0,
-            echo: true,
+            command_succeeded: true,
+            echo: !context.settings.quiet,
+            delayed_expansion: context.settings.delayed_expansion,
+            scopes: Vec::new(),
+            arguments: Vec::new(),
+            batch_depth: 0,
+            jump: None,
+            leaving_batch: false,
             exit: None,
         };
         if let Some(warning) = warning {
@@ -83,6 +105,7 @@ impl Session {
         session.variables.set(PATH_VARIABLE.as_bytes(), imported_path.windows.as_bytes());
         session.set_home_variables(&context.mounts, home);
         session.update_current_directory();
+        session.set_status(0);
         Ok(session)
     }
 
@@ -165,12 +188,49 @@ impl Session {
         self.exit = Some(status);
     }
 
+    pub fn status(&self) -> i32 {
+        self.status
+    }
+
+    pub fn set_status(&mut self, status: i32) {
+        self.status = status;
+        self.variables
+            .set_dynamic(ERROR_LEVEL_VARIABLE, status.to_string().into_bytes());
+    }
+
+    pub fn command_succeeded(&self) -> bool {
+        self.command_succeeded
+    }
+
+    pub fn set_command_succeeded(&mut self, succeeded: bool) {
+        self.command_succeeded = succeeded;
+    }
+
     pub fn has_ended(&self) -> bool {
-        self.exit.is_some()
+        self.exit.is_some() || self.leaving_batch || self.jump.is_some()
+    }
+
+    pub fn request_jump(&mut self, label: &[u8]) {
+        self.jump = Some(label.to_vec());
+    }
+
+    /// The label that `GOTO` asked for, once the line that did has stopped.
+    pub fn take_jump(&mut self) -> Option<Vec<u8>> {
+        self.jump.take()
+    }
+
+    /// Stops the running batch file, keeping the error level.
+    pub fn leave_batch(&mut self) {
+        self.leaving_batch = true;
+    }
+
+    /// Ends the scope of `EXIT /B` once its batch file is left.
+    pub fn finish_batch(&mut self) {
+        self.leaving_batch = false;
     }
 
     pub fn exit_status(&self) -> i32 {
-        self.exit.unwrap_or(self.status)
+        self.exit.unwrap_or(self.status())
     }
 
     /// Writes to standard output at once, so that it stays in order with the
@@ -185,6 +245,7 @@ impl Session {
     pub fn fail(&mut self, message: &str) {
         // There is no other place to report that standard error is closed.
         let _ = writeln!(io::stderr(), "{message}");
-        self.status = 1;
+        self.set_status(1);
+        self.set_command_succeeded(false);
     }
 }

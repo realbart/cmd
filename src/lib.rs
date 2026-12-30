@@ -11,6 +11,7 @@ pub mod mappings;
 mod module_file;
 mod module_interface;
 pub mod platform;
+pub mod shared_state;
 mod search_path;
 mod text;
 pub mod variables;

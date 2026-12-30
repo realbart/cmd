@@ -6,7 +6,9 @@ its reference version and separates observed Windows 95 help from historical
 research leads and modern Windows CMD documentation. No product command has
 been implemented merely because it appears here.
 
-The PCjs MS-DOS 6.22 listings are the first-priority research subset. Within
+Outside the early CMD startup and optional proof-of-concept exceptions in the
+[active command scope](../README.md#implementation-order), the PCjs MS-DOS
+6.22 listings are the first-priority research subset. Within
 commands present in DOS 6.22, its arguments and flags are implemented before
 later-only options, followed by Windows 95 additions. The Microsoft Windows
 Commands pages are the ultimate reference for default behavior. Each command
@@ -15,6 +17,7 @@ any DOS-specific help is published.
 Draft options are reference targets, not claims that the product implements
 them; unsupported capabilities must eventually be indicated in product help.
 
+- [CMD startup parameters](cmd.md)
 - [COPY](copy.md)
 - [DIR](dir.md)
 - [DEL / ERASE](del.md)

@@ -14,7 +14,7 @@ pub enum Missing {
     /// No file of that name.
     NotFound,
     /// There is a file, but it is not a program.
-    NotExecutable,
+    NotExecutable(PathBuf),
     /// The name leads to a drive or names that cannot be used.
     Path(PathError),
     /// The session PATH is not representable as Windows text.
@@ -53,7 +53,7 @@ pub fn find(session: &Session, name: &[u8]) -> Result<PathBuf, Missing> {
             return Ok(file);
         }
         if file.is_file() {
-            missing = Missing::NotExecutable;
+            missing = Missing::NotExecutable(file);
         }
     }
     Err(missing)

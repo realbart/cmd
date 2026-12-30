@@ -4,8 +4,9 @@ mod common;
 
 use common::{bat, run_piped, Terminal};
 use std::fs;
+use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::thread;
 use std::time::Duration;
 
@@ -108,10 +109,28 @@ fn prompting_bat() -> Command {
 #[test]
 fn keep_open_runs_the_command_and_then_prompts() {
     let mut terminal = Terminal::open();
-    let mut process = terminal.start(bat(&["-k", "echo FIRST-$((1+1))"]));
+    let mut command = bat(&["-k", "echo FIRST-2"]);
+    command.env("PROMPT", "PROMPT$G ");
+    let mut process = terminal.start(command);
     terminal.expect("FIRST-2");
+    terminal.expect("PROMPT> ");
     terminal.type_keys("exit 6\r");
     assert_eq!(process.exit_code(), Some(6));
+}
+
+#[test]
+fn quiet_session_shows_no_prompt_until_echo_is_switched_on() {
+    let mut terminal = Terminal::open();
+    let mut command = bat(&["-q"]);
+    command.env("PROMPT", "PROMPT$G ");
+    let mut process = terminal.start(command);
+    terminal.type_keys("echo FI^RST\r");
+    terminal.expect("FIRST");
+    terminal.type_keys("echo on\r");
+    terminal.expect("PROMPT> ");
+    terminal.type_keys("exit 2\r");
+    assert_eq!(process.exit_code(), Some(2));
+    assert!(!terminal.unread().contains("PROMPT"), "a prompt was shown while echo was off");
 }
 
 #[test]
@@ -120,7 +139,7 @@ fn terminal_settings_are_restored_after_a_command() {
     let before = terminal.settings();
     for (script, expected) in [
         ("stty raw -echo", 0),
-        ("stty raw -echo; kill -KILL $$", 137),
+        ("sh -c \"stty raw -echo; kill -KILL $$\"", 137),
     ] {
         let mut process = terminal.start(bat(&["-c", script]));
         assert_eq!(process.exit_code(), Some(expected), "{script}");
@@ -143,6 +162,111 @@ fn terminal_settings_are_restored_after_a_command() {
     terminal.expect("PROMPT> ");
     terminal.type_keys("exit\r");
     assert_eq!(process.exit_code(), Some(137));
+    assert_eq!(terminal.settings(), before);
+}
+
+#[test]
+fn keep_command_restores_terminal_before_its_prompt() {
+    let mut terminal = Terminal::open();
+    let before = terminal.settings();
+    let mut command = bat(&["-k", "stty raw -echo"]);
+    command.env("PROMPT", "PROMPT$G ");
+    let mut process = terminal.start(command);
+
+    terminal.expect("PROMPT> ");
+    assert_eq!(terminal.settings(), before);
+    terminal.type_keys("exit\r");
+    assert_eq!(process.exit_code(), Some(0));
+    assert_eq!(terminal.settings(), before);
+}
+
+#[test]
+fn requested_signal_status_survives_a_child_handler() {
+    const SCRIPT: &str = r#"trap 'exit 0' HUP TERM; printf 'READY\n'; while :; do :; done"#;
+    const COMMAND: &str = r#"sh -c "trap 'exit 0' HUP TERM; printf 'READY\n'; while :; do :; done""#;
+    let routes: [(&str, &[&str]); 3] = [
+        ("direct program", &["/bin/sh", "-c", SCRIPT]),
+        ("-c", &["-c", COMMAND]),
+        ("-k", &["-k", COMMAND]),
+    ];
+    let mut failures = Vec::new();
+
+    for (route, arguments) in routes {
+        for signal in [libc::SIGHUP, libc::SIGTERM] {
+            let mut terminal = Terminal::open();
+            let mut process = terminal.start(bat(arguments));
+            terminal.expect("READY");
+
+            process.signal(signal);
+            let actual = process.exit_code();
+            let expected = 128 + signal;
+            if actual != Some(expected) {
+                failures.push(format!(
+                    "{route} after signal {signal}: expected {expected}, got {actual:?}"
+                ));
+            }
+        }
+    }
+
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn redirected_command_restores_terminal_before_waiting_command() {
+    let mut terminal = Terminal::open();
+    let before = terminal.settings();
+    let mut process = terminal.start_with_stdin(prompting_bat(), Stdio::piped());
+    let mut input = process.0.stdin.take().unwrap();
+    input
+        .write_all(
+            b"sh -c \"stty raw -echo </dev/tty\" < /dev/null & sh -c \"printf WAIT; IFS= read -r line </dev/tty; printf DONE\"\n",
+        )
+        .unwrap();
+    drop(input);
+
+    terminal.expect("WAIT");
+    let during_wait = terminal.settings();
+    terminal.type_keys("line\n");
+    terminal.expect("DONE");
+
+    assert_eq!(process.exit_code(), Some(0));
+    assert_eq!(
+        during_wait, before,
+        "terminal must be restored before the next command"
+    );
+    assert_eq!(terminal.settings(), before);
+}
+
+#[test]
+fn terminal_settings_are_restored_after_a_killed_program_with_redirected_bat_stdin() {
+    let terminal = Terminal::open();
+    let before = terminal.settings();
+    let command = bat(&["/bin/sh", "-c", "stty raw -echo </dev/tty; kill -KILL $$"]);
+    let mut process = terminal.start_with_stdin(command, Stdio::null());
+
+    assert_eq!(process.exit_code(), Some(128 + libc::SIGKILL));
+    assert_eq!(terminal.settings(), before);
+}
+
+#[test]
+fn pipeline_restores_terminal_before_following_command() {
+    let mut terminal = Terminal::open();
+    let before = terminal.settings();
+    let mut process = terminal.start(prompting_bat());
+    terminal.expect("PROMPT> ");
+
+    terminal.type_keys(
+        "sh -c \"stty raw -echo </dev/tty\" | cat & sh -c \"printf W; printf AIT; read -r line; printf D; printf ONE\"\r",
+    );
+    terminal.expect("WAIT");
+    let during_wait = terminal.settings();
+    terminal.type_keys("line\r\n");
+    terminal.expect("DONE");
+    terminal.expect("PROMPT> ");
+
+    terminal.type_keys("exit\r");
+    assert_eq!(process.exit_code(), Some(0));
+    assert_eq!(during_wait, before, "pipeline must restore the terminal before the next command");
     assert_eq!(terminal.settings(), before);
 }
 

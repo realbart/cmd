@@ -2,8 +2,8 @@
 
 ## Scope and evidence
 
-The initial implementation priority is the DOS 6.22 command subset and its
-DOS 6.22 arguments and flags. The default functional target is modern
+Modern CMD startup parameters are an early priority; other command behavior
+follows the active scope and historical tiers. The default functional target is modern
 Windows behavior where documented; historical behavior is separate.
 The product's `cmd` remains its own interpreter;
 the Windows 95 reference instead uses `COMMAND.COM`. This document separates
@@ -85,6 +85,12 @@ describes `/C`, `/K`, `/S`, `/Q`, `/D`, `/A`, `/U`, `/T`, `/E`, `/F` and
 Windows 95 merely because the same letter appears. For example, modern
 `/E:ON|OFF` controls command extensions, while the observed Windows 95
 `/E:n` specifies an environment allocation.
+
+The user wants the complete modern startup parameter set early, with meaningful
+`bat` equivalents for most settings. Inventory and schedule them as described
+in [CLI and nested CMD](../../07-command-interpreter-and-batch/01-cli-and-nested-cmd.md#early-startup-parameter-milestone).
+Do not treat this list as proof of completed support or choose conflicting
+`bat` short options.
 
 ## Open decisions and acceptance
 

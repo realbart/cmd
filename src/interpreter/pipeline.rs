@@ -17,11 +17,14 @@ pub fn run(session: &mut Session, parts: &[Node]) -> io::Result<()> {
         session.fail("The pipeline has too many parts.");
         return Ok(());
     }
+    let _terminal = platform::TerminalGuard::capture();
     let _signals = platform::guard_signals()?;
     let mut copies = Vec::new();
     let started = start(session, parts, &mut copies);
     for copy in copies {
-        session.status = platform::wait_for(copy)?;
+        let status = platform::wait_for(copy)?;
+        session.set_status(status);
+        session.set_command_succeeded(status == 0);
     }
     if let Some(status) = platform::end_requested() {
         session.end(status);
@@ -58,6 +61,8 @@ fn run_part(
     input: Option<OwnedFd>,
     output: Option<OwnedFd>,
 ) -> i32 {
+    session.set_status(0);
+    session.set_command_succeeded(true);
     let result = connect(input, output).and_then(|_handles| execute::run_node(session, part));
     match result {
         Ok(()) => session.exit_status(),
@@ -65,7 +70,7 @@ fn run_part(
         Err(error) if error.kind() == io::ErrorKind::BrokenPipe => 1,
         Err(error) => {
             session.fail(&error.to_string());
-            session.status
+            session.status()
         }
     }
 }

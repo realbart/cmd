@@ -2,7 +2,10 @@
 
 **Result:** Specify built-in precedence, current-directory/PATH search,
 extension and profile-specific PATHEXT order, `.bat`/`.cmd` dispatch and
-native executables. On Unix, a file with effective native execute permission
+native executables. Files whose names end in `.bat` or `.cmd` are always run
+by `bat` itself, even with native execute permission, so that one that starts
+with a shebang naming `bat` cannot start itself in a loop. On Unix, any other
+file with effective native execute permission
 is started natively, including when its name ends in `.exe`. For a file
 without native execute permission, use the Windows-style extension and
 product-dispatch rules instead; extension alone must not make an executable
@@ -25,5 +28,7 @@ that shell can itself alter environment variables.
 
 **Acceptance:** Tests distinguish a built-in from shadowing files, verify
 search order and missing/not-executable errors, run batch and native probes,
-and verify that removing a shipped external command's file prevents its
+verify that a `.bat` or `.cmd` file is interpreted by `bat` whether or not it
+has execute permission (also when it starts with a shebang), while other
+executable files stay native, and verify that removing a shipped external command's file prevents its
 normal file-based resolution.

@@ -9,8 +9,9 @@
 
 The launcher does not start a second process and does not end early: it calls
 the interpreter, behind one entry (context in, exit status out), in the same
-process. `bat -c "dir"` thus means: build the context, then run the interpreter
-as `cmd /c dir` would.
+process. `bat -c "dir"` builds the context and runs that literal command text
+in the interpreter, as `cmd /c dir` would. `-k` runs its command text in the
+same session, then continues with standard input unless the command ended it.
 
 Building the context includes
 [finding the DOS directory](../09-memory-packaging-and-compatibility/07-installation-layout.md#finding-the-dos-directory);

@@ -5,20 +5,20 @@
 mod copy;
 mod encoding;
 mod handles;
+mod state_files;
 
 pub use copy::{exit_copy, fork, wait_for};
 pub use encoding::locale_excludes_emoji;
 pub use handles::{keep_private, pipe, Handles, NULL_DEVICE};
+pub(crate) use state_files::{create_state_file, open_state_file, rename_state_file};
 
 use std::ffi::{CStr, CString, OsStr, OsString};
-use std::fs::{File, Metadata, OpenOptions};
+use std::fs::{File, Metadata, OpenOptions, Permissions};
 use std::io::{self, Read};
 use std::mem::ManuallyDrop;
-use std::os::fd::FromRawFd;
-#[cfg(target_os = "linux")]
-use std::os::fd::AsRawFd;
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus};
@@ -60,6 +60,76 @@ pub fn is_protected(metadata: &Metadata) -> bool {
 /// Whether only the administrator can change a file.
 pub fn is_administrators(metadata: &Metadata) -> bool {
     metadata.mode() & WRITABLE_BY_OTHERS == 0 && metadata.uid() == ROOT
+}
+
+/// Whether a state file is owned by this account and cannot be read by others.
+pub fn is_private(metadata: &Metadata) -> bool {
+    metadata.mode() & 0o077 == 0 && is_owned_by_current_user(metadata)
+}
+
+pub(crate) fn is_owned_by_current_user(metadata: &Metadata) -> bool {
+    // SAFETY: `geteuid` cannot fail and takes no arguments.
+    metadata.uid() == unsafe { libc::geteuid() }
+}
+
+/// Whether an open file has exactly one directory entry.
+pub(crate) fn has_one_link(metadata: &Metadata) -> bool {
+    metadata.nlink() == 1
+}
+
+pub(crate) fn same_file(first: &Metadata, second: &Metadata) -> bool {
+    first.dev() == second.dev() && first.ino() == second.ino()
+}
+
+pub(crate) fn open_directory_no_follow(path: &Path) -> io::Result<File> {
+    OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
+        .open(path)
+}
+
+pub(crate) fn open_directory_for_permissions(path: &Path) -> io::Result<File> {
+    let result = open_directory_no_follow(path);
+    #[cfg(target_os = "linux")]
+    if result.as_ref().is_err_and(|error| error.kind() == io::ErrorKind::PermissionDenied) {
+        return OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_PATH | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
+            .open(path);
+    }
+    result
+}
+
+pub(crate) fn protect_directory(directory: &File, mode: u32) -> io::Result<()> {
+    let result = directory.set_permissions(Permissions::from_mode(mode));
+    #[cfg(target_os = "linux")]
+    if result.as_ref().is_err_and(|error| error.raw_os_error() == Some(libc::EBADF)) {
+        return chmod_pinned_directory(directory, mode);
+    }
+    result
+}
+
+#[cfg(target_os = "linux")]
+fn chmod_pinned_directory(directory: &File, mode: u32) -> io::Result<()> {
+    // O_PATH descriptors cannot be fchmod'd; their procfs entries pin the target.
+    let proc_fds = File::open("/proc/self/fd")?;
+    let mut information = std::mem::MaybeUninit::<libc::statfs>::uninit();
+    // SAFETY: the descriptor is valid and the output buffer is writable.
+    if unsafe { libc::fstatfs(proc_fds.as_raw_fd(), information.as_mut_ptr()) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: fstatfs succeeded and initialized the buffer.
+    let information = unsafe { information.assume_init() };
+    if information.f_type != libc::PROC_SUPER_MAGIC as _ {
+        return Err(io::Error::other("/proc/self/fd is not procfs"));
+    }
+    let name = CString::new(directory.as_raw_fd().to_string())
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
+    // SAFETY: both descriptors and the NUL-terminated name remain valid.
+    if unsafe { libc::fchmodat(proc_fds.as_raw_fd(), name.as_ptr(), mode, 0) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
 }
 
 pub fn is_executable(file: &Path) -> bool {
@@ -105,6 +175,7 @@ pub fn home_directory() -> Option<PathBuf> {
             buffer.resize(buffer.len() * 2, 0);
             continue;
         }
+
         if status != 0 || found.is_null() || account.pw_dir.is_null() {
             return None;
         }
@@ -113,6 +184,39 @@ pub fn home_directory() -> Option<PathBuf> {
         let directory = PathBuf::from(to_os(directory.to_bytes()));
         return (directory.is_absolute() && directory.is_dir()).then_some(directory);
     }
+}
+
+/// The host name used to isolate shared state for this machine.
+pub fn host_name() -> io::Result<String> {
+    // SAFETY: `uname` fills `system` and the nodename member is NUL-terminated
+    // by the OS on success.
+    let mut system: libc::utsname = unsafe { std::mem::zeroed() };
+    if unsafe { libc::uname(&mut system) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: `uname` was successful and `nodename` is an array inside `system`.
+    let nodename = unsafe { CStr::from_ptr(system.nodename.as_ptr()) };
+    String::from_utf8(nodename.to_bytes().to_vec())
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+}
+
+/// The Linux boot identifier; unsupported Unix hosts report an explicit blocker.
+#[cfg(target_os = "linux")]
+pub fn boot_identity() -> io::Result<String> {
+    let identity = std::fs::read_to_string("/proc/sys/kernel/random/boot_id")?;
+    let identity = identity.trim();
+    if identity.is_empty() {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "empty boot identity"));
+    }
+    Ok(identity.to_owned())
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn boot_identity() -> io::Result<String> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "shared state boot identity is not implemented on this Unix host",
+    ))
 }
 
 /// Maximum number of children that can receive forwarded signals at once.
@@ -131,6 +235,26 @@ pub fn into_bytes(text: OsString) -> Vec<u8> {
 
 pub fn to_os(bytes: &[u8]) -> OsString {
     OsString::from_vec(bytes.to_vec())
+}
+
+/// Takes the exclusive lock used by a shared state file.
+pub fn lock_exclusive(file: &mut File) -> io::Result<()> {
+    // SAFETY: the descriptor belongs to `file` and remains open for the call.
+    if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) } == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
+/// Releases a shared state lock.
+pub fn unlock(file: &mut File) -> io::Result<()> {
+    // SAFETY: the descriptor belongs to `file` and remains open for the call.
+    if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_UN) } == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
 }
 
 /// Standard input without a buffer, so that programs find what was not read.
@@ -304,22 +428,32 @@ fn check(result: libc::c_int) -> io::Result<()> {
     Ok(())
 }
 
-/// Restores the terminal that a command, possibly crashed, left changed. It does
-/// nothing when `bat` runs in the background: the settings then belong to others.
+/// Restores the controlling terminal that a command, possibly crashed, left
+/// changed. It does nothing when `bat` runs in the background: the settings then
+/// belong to others.
 /// Neither does it in a part of a pipe, as the other parts may still use them.
 pub struct TerminalGuard {
-    saved: Option<libc::termios>,
+    saved: Option<(OwnedFd, libc::termios)>,
 }
 
 impl TerminalGuard {
     pub fn capture() -> Self {
-        // SAFETY: these calls only read process state and write `settings`.
-        let saved = unsafe {
-            let mut settings = std::mem::zeroed();
-            let foreground = !IN_COPY.load(Ordering::SeqCst)
-                && libc::tcgetpgrp(libc::STDIN_FILENO) == libc::getpgrp();
-            (foreground && libc::tcgetattr(libc::STDIN_FILENO, &mut settings) == 0)
-                .then_some(settings)
+        let saved = if IN_COPY.load(Ordering::SeqCst) {
+            None
+        } else {
+            // Without a controlling terminal, or a private handle to it, there
+            // is no safe target to restore.
+            File::open("/dev/tty").ok().and_then(|terminal| {
+                let terminal = keep_private(terminal).ok()?;
+                // SAFETY: these calls only read process state and write `settings`.
+                let settings = unsafe {
+                    let handle = terminal.as_raw_fd();
+                    let mut settings = std::mem::zeroed();
+                    let foreground = libc::tcgetpgrp(handle) == libc::getpgrp();
+                    (foreground && libc::tcgetattr(handle, &mut settings) == 0).then_some(settings)
+                };
+                settings.map(|settings| (terminal, settings))
+            })
         };
         Self { saved }
     }
@@ -327,7 +461,7 @@ impl TerminalGuard {
 
 impl Drop for TerminalGuard {
     fn drop(&mut self) {
-        let Some(settings) = self.saved else {
+        let Some((terminal, settings)) = &self.saved else {
             return;
         };
         // SAFETY: the signal sets and settings are valid for the duration of the calls.
@@ -341,8 +475,9 @@ impl Drop for TerminalGuard {
             libc::pthread_sigmask(libc::SIG_BLOCK, &blocked, &mut previous);
             // Failures mean that the terminal is gone, so nothing is left to restore
             // and nowhere to report it.
-            libc::tcsetpgrp(libc::STDIN_FILENO, libc::getpgrp());
-            libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, &settings);
+            let handle = terminal.as_raw_fd();
+            libc::tcsetpgrp(handle, libc::getpgrp());
+            libc::tcsetattr(handle, libc::TCSANOW, settings);
             libc::pthread_sigmask(libc::SIG_SETMASK, &previous, std::ptr::null_mut());
         }
     }

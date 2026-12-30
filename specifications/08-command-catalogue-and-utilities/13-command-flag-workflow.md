@@ -9,9 +9,18 @@ This is a required workflow, not a claim that the runner already exists.
 
 ## Loop
 
-1. Select the first eligible unimplemented item by priority, then by a stable
-   catalogue and documentation order. The first priority is a command present
-   in MS-DOS 6.22 together with an argument, flag or basic behavior also
+1. Select from the current scope in the
+   [implementation order](README.md#implementation-order): after foundations,
+   an optional single external proof of concept, then internal commands before
+   broad external work and the user's later project decision. Within that scope
+   the early modern `cmd.exe` startup-parameter milestone and corresponding
+   `bat` equivalents take precedence over the general historical tiers.
+   Otherwise, select an eligible unimplemented item by historical tier, then
+   prefer commonly used commands, using stable catalogue and documentation
+   order to break ties. `ECHO`, `CD`, `DIR`, `COPY` and `MOVE` are initial
+   priorities when eligible; do not treat this list as usage statistics.
+   The optional external proof may also cross tiers. Outside these exceptions,
+   first select a command present in MS-DOS 6.22 together with an argument, flag or basic behavior also
    present in MS-DOS 6.22. Next prioritize additional Windows 95 commands
    and flags, then remaining modern Windows features. Later-only flags on
    those commands, and later-only commands, are not part of the DOS phase.
@@ -26,7 +35,8 @@ This is a required workflow, not a claim that the runner already exists.
    and its command page where available. Consult other appropriate sources
    when Microsoft documentation is unavailable or for historical availability.
    Current Microsoft documentation is the primary reference for default
-   behavior; DOS and Windows 95 availability determine scheduling. Record
+   behavior; DOS and Windows 95 availability determine historical tier outside
+   the stated exceptions. Record
    source URLs, version, syntax, flag combinations, streams, status codes,
    side effects and edge cases. Keep historical-only options as explicitly
    identified legacy work rather than silently dropping them or
@@ -107,17 +117,23 @@ This is a required workflow, not a claim that the runner already exists.
 
 - A dry run over at least three eligible items selects them in stable order,
   advances automatically on success and verifies the promoted results.
-- Given a DOS 6.22 command with both an eligible DOS-present flag and a
+- Outside the early CMD-parameter and optional proof-of-concept exceptions, given
+  a DOS 6.22 command with both an eligible DOS-present flag and a
   later-only flag, the DOS-present flag is selected first, including ahead
   of a later-only command. Unknown DOS availability is researched or
   blocked, not silently classified as later-only. If earlier items are
   blocked, independent later work can continue without reporting the
   earlier phase complete.
-- Given eligible items from all three tiers, the DOS-present item is selected
+- Outside those exceptions, given eligible items from all three tiers, the DOS-present item is selected
   before a Windows 95 addition, which is selected before a later-only item.
   When a historical flag has different documented modern Windows behavior,
   its default test and implementation follow the modern reference; any
   implemented historical behavior is separately identified and tested.
+- Verify that the optional external proof is at most one command and is not
+  treated as mandatory; internal work precedes broader external work. The
+  later project-organization decision is not silently made by the runner.
+- Verify that eligible modern CMD startup parameters and their applicable
+  `bat` equivalents are selected early without changing existing `bat` options.
 - An item with three failed attempts is rolled back, marked failed and not
   immediately selected again; an independent item still runs. Pre-existing
   user changes and previously completed work remain unchanged.

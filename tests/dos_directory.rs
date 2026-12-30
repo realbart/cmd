@@ -289,7 +289,7 @@ fn direct_program_and_text_fallback_use_startup_dos_path() {
 }
 
 #[test]
-fn shell_command_forms_find_native_programs_in_dos_directory() {
+fn command_forms_find_native_programs_in_dos_directory() {
     let product = Product::new("shell-native-path");
     product.file("dos/cmd.exe", &built_cmd(), INSTALLED);
     symlink("/usr/bin/printenv", product.0.join("dos/dos-native")).unwrap();

@@ -23,12 +23,27 @@ prioritized intermediate milestones, not the final limit on functionality.
 Differences between their interpreters must be researched, recorded and
 tested rather than silently conflated.
 
-Prioritize compatibility with older scripts: first implement the commands
-also present in MS-DOS 6.22, and within those commands first implement the
-arguments, flags and behaviors also present in MS-DOS 6.22. Next prioritize
-the additional commands and flags present in Windows 95, then the remaining
-modern Windows commands and flags. These priorities reflect the importance
-of older scripts. Default behavior follows the Microsoft Windows
+First establish the interpreter, filesystem and other foundations needed by
+commands. Research and implement the full modern `cmd.exe` startup parameter
+set early, along with meaningful `bat` equivalents for most options, as
+specified in [CLI and nested CMD](07-command-interpreter-and-batch/01-cli-and-nested-cmd.md).
+An optional proof of concept may implement at most one external
+command to validate the external-command mechanism; `WHERE`, `DOSKEY` and
+`TREE` are candidates, not a selection. The intended external `cmd.exe` counts
+only once its actual command-file and module route works, not merely because
+the interpreter exists. Then prioritize completing the internal commands as
+fully as practical before expanding the external command catalogue. Blocked
+internal behavior remains visible, not silently counted as complete. After
+that milestone the user will decide whether external commands should become
+separate projects; do not assume the answer.
+
+Within the active command scope, prioritize compatibility with older scripts:
+first implement commands and their arguments, flags and behaviors also present
+in MS-DOS 6.22, then Windows 95 additions, then remaining modern features.
+Prefer frequently used commands among otherwise eligible items; `ECHO`, `CD`,
+`DIR`, `COPY` and `MOVE` are initial priorities, subject to prerequisites and
+historical tier. The early modern CMD-parameter milestone and optional external
+proof of concept are explicit exceptions to this tier order. Default behavior follows the Microsoft Windows
 documentation where applicable; historical availability determines
 priority, not an assumption that all versions behave identically. Research
 DOS- or Windows 95-only items separately and keep conflicting legacy

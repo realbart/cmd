@@ -39,8 +39,9 @@ or create Windows/macOS machines by itself.
    passed. Do not fake fixtures, weaken acceptance or silently skip failing
    checks to advance.
 5. At milestones, run the applicable broader regression suite and retain an
-   auditable record of known limitations. Prioritize Linux coverage of the
-   DOS-present commands and flags, followed by Windows 95 additions and the
+   auditable record of known limitations. Within the active
+   [command scope](../08-command-catalogue-and-utilities/README.md#implementation-order),
+   prioritize Linux coverage of the DOS-present commands and flags, followed by Windows 95 additions and the
    remaining modern Windows target. Complete the required native Windows and
    macOS matrix as well. Final cross-platform completion requires defined
    end-to-end acceptance on all required platforms. Never declare completion

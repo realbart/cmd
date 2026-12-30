@@ -78,6 +78,43 @@ fn operators_and_groups_follow_the_exit_status() {
 }
 
 #[test]
+fn errorlevel_expands_external_status_and_survives_echo() {
+    let output = session("sh -c \"exit 7\"\necho %ERRORLEVEL% %errorlevel:~0,1%\n");
+    assert_eq!(output.stdout, b"7 7\n", "{}", output.stderr);
+    assert_eq!(output.status, 7, "{}", output.stderr);
+}
+
+#[test]
+fn command_success_controls_operators_independently_of_errorlevel() {
+    let output = session(
+        "sh -c \"exit 7\"\n\
+         echo before&&echo and-ran||echo and-wrong\n\
+         echo success||echo wrong\n\
+         set BAT_ERRORLEVEL_TEST=value\n\
+         echo %ERRORLEVEL%\n",
+    );
+    assert_eq!(
+        output.stdout, b"before\nand-ran\nsuccess\n7\n",
+        "{}",
+        output.stderr
+    );
+}
+
+#[test]
+fn or_fallback_sets_errorlevel_to_one() {
+    let output = session("sh -c \"exit 7\"||echo fallback\necho %ERRORLEVEL%\n");
+    assert_eq!(output.stdout, b"fallback\n1\n", "{}", output.stderr);
+    assert_eq!(output.status, 1, "{}", output.stderr);
+}
+
+#[test]
+fn pipeline_after_failure_starts_with_zero_errorlevel() {
+    let output = session("sh -c \"exit 7\"\nrem|rem\n");
+    assert!(output.stdout.is_empty(), "{}", output.stderr);
+    assert_eq!(output.status, 0, "{}", output.stderr);
+}
+
+#[test]
 fn unfinished_lines_continue_on_the_next_one() {
     check_output("echo a ^\nb\n(\necho c\n)\n", "a b\nc\n");
 }

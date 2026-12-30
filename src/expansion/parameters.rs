@@ -4,7 +4,7 @@ use super::UnsupportedModifier;
 
 const QUOTE: &[u8] = b"\"";
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Arguments {
     /// `%0` first.
     pub values: Vec<Vec<u8>>,
@@ -13,6 +13,32 @@ pub struct Arguments {
 }
 
 impl Arguments {
+    /// `SHIFT`: drops `%from` and moves the later parameters down. `%*` keeps its text.
+    pub fn shift(&mut self, from: usize) {
+        if from < self.values.len() {
+            self.values.remove(from);
+        }
+    }
+    /// The parameters of `name` called with `tail`. Blanks, commas, semicolons and
+    /// equal signs separate them, except inside quotes, which stay in the value.
+    pub fn parse(name: &[u8], tail: &[u8]) -> Self {
+        let mut values = vec![name.to_vec()];
+        let mut current: Option<Vec<u8>> = None;
+        let mut quoted = false;
+        for &byte in tail {
+            match byte {
+                b' ' | b'\t' | b',' | b';' | b'=' if !quoted => values.extend(current.take()),
+                _ => {
+                    quoted ^= byte == b'"';
+                    current.get_or_insert_default().push(byte);
+                }
+            }
+        }
+        values.extend(current);
+        let all = tail.trim_ascii_start().to_vec();
+        Self { values, all }
+    }
+
     /// Expands the parameter at the start of `text`, which follows a `%`, and
     /// returns what comes after it. `None` means that it is not a parameter.
     pub(super) fn expand<'a>(

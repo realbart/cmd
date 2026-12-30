@@ -13,5 +13,12 @@ The sequence is a work plan rather than a claim that implementation exists.
 8. [Command catalogue and utilities](08-command-catalogue-and-utilities/README.md)
 9. [Memory, packaging and compatibility](09-memory-packaging-and-compatibility/README.md)
 
+These are areas, not a strict dependency graph. Complete the needed foundations
+first and prioritize the modern `cmd.exe` startup parameters and corresponding
+`bat` options early; optionally prove the external-command mechanism with at most one
+utility; then prioritize internal commands. Broader external-command work
+waits for the user's later project-organization decision. The exact proof of
+concept is undecided. See [command priorities](08-command-catalogue-and-utilities/README.md).
+
 The [history](00-history.md), [architecture](04-architecture.md), [compatibility policy and sources](05-compatibility-and-sources.md)
 apply across all steps.

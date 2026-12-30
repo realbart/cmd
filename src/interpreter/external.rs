@@ -1,9 +1,10 @@
 //! Starting host programs.
 
-use super::builtins::without_echo_suppression;
+use super::batch;
 use super::programs::{self, Missing};
 use super::session::Session;
 use super::{RUN_OPTION, SHELL, SHELL_EXECUTABLE};
+use crate::command_line::without_echo_suppression;
 use crate::platform;
 use std::io;
 use std::process::Command;
@@ -13,14 +14,19 @@ const NOT_RECOGNIZED: i32 = 9009;
 const ACCESS_DENIED: &str = "Access is denied.";
 
 pub fn run(session: &mut Session, text: &[u8]) {
-    let words = split_words(without_echo_suppression(text));
+    let text = without_echo_suppression(text);
+    let words = split_words(text);
+    let tail = text.iter().position(|byte| matches!(byte, b' ' | b'\t')).map_or(&[][..], |end| &text[end..]);
     let Some((program, arguments)) = words.split_first() else {
         return;
     };
     let file = match programs::find(session, program) {
+        Ok(file) | Err(Missing::NotExecutable(file)) if batch::is_batch_file(&file) => {
+            return batch::run(session, &file, program, tail);
+        }
         Ok(file) => file,
         Err(Missing::NotFound) => return not_recognized(session, program),
-        Err(Missing::NotExecutable) => return session.fail(ACCESS_DENIED),
+        Err(Missing::NotExecutable(_)) => return session.fail(ACCESS_DENIED),
         Err(Missing::Path(error)) => return session.fail(&error.to_string()),
         Err(Missing::InvalidPath) => return session.fail("PATH contains non-UTF-8 bytes."),
     };
@@ -34,7 +40,10 @@ pub fn run(session: &mut Session, text: &[u8]) {
         return session.fail(error);
     }
     match run_native(session, &mut command) {
-        Ok(status) => session.status = status,
+        Ok(status) => {
+            session.set_status(status);
+            session.set_command_succeeded(status == 0);
+        }
         Err(error) => report(session, program, &error),
     }
     if let Some(status) = platform::end_requested() {
@@ -66,7 +75,7 @@ fn not_recognized(session: &mut Session, program: &[u8]) {
         "'{program}' is not recognized as an internal or external command,\n\
          operable program or batch file."
     ));
-    session.status = NOT_RECOGNIZED;
+    session.set_status(NOT_RECOGNIZED);
 }
 
 fn report(session: &mut Session, program: &[u8], error: &io::Error) {

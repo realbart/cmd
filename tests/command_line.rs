@@ -133,6 +133,23 @@ fn parentheses_group_only_where_a_command_starts() {
 }
 
 #[test]
+fn echo_suppression_can_prefix_a_group() {
+    check(&[
+        ("@(a)", "(group [a])"),
+        ("@ (a)", "(group [a])"),
+        ("@@(a)", "(group [a])"),
+        ("@(@(a)&b)", "(group (& (group [a]) [b]))"),
+        ("@(\na\nb\n)", "(group (& [a] [b]))"),
+        ("@(a)&&b", "(&& (group [a]) [b])"),
+        ("@(a)|b", "(| (group [a]) [b])"),
+        ("@(a)>log", "(group [a]){1>log}"),
+        ("@,(a)", "[@,(a)]"),
+        ("@echo (a)", "[@echo (a)]"),
+        ("@rem (a)", "[@rem (a)]"),
+    ]);
+}
+
+#[test]
 fn rem_keeps_the_rest_of_the_line() {
     check(&[
         ("rem a & b > c ( ^", "[rem a & b > c ( ^]"),
@@ -146,6 +163,8 @@ fn rem_keeps_the_rest_of_the_line() {
 #[test]
 fn unfinished_lines_ask_for_more() {
     check_error(ParseError::Incomplete, &["(", "(a", "(a &\n", "(rem )"]);
+    check_error(ParseError::Incomplete, &["@(", "@ (a", "@@("]);
+    check_error(ParseError::Unexpected(")"), &["@()"]);
 }
 
 #[test]
@@ -162,6 +181,8 @@ fn malformed_lines_are_refused() {
 #[test]
 fn deep_nesting_is_refused_instead_of_exhausting_the_stack() {
     check_error(ParseError::TooDeeplyNested, &[&"(".repeat(100_000)]);
+    let nested = format!("{}a{}", "@(".repeat(65), ")".repeat(65));
+    check_error(ParseError::TooDeeplyNested, &[&nested]);
 }
 
 #[test]

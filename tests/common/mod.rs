@@ -30,7 +30,11 @@ impl Running {
     }
 
     pub fn signal(&self, signal: i32) {
-        assert_eq!(unsafe { libc::kill(self.pid(), signal) }, 0, "signal {signal}");
+        assert_eq!(
+            unsafe { libc::kill(self.pid(), signal) },
+            0,
+            "signal {signal}"
+        );
     }
 
     pub fn wait(&mut self) -> ExitStatus {
@@ -75,7 +79,10 @@ fn read_in_background(mut source: impl Read + Send + 'static) -> mpsc::Receiver<
 
 /// Runs a command with pipes for all streams, feeding `input` to it.
 pub fn run_piped(mut command: Command, input: Vec<u8>) -> Output {
-    command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     let mut process = Running(command.spawn().expect("start bat"));
     let mut stdin = process.0.stdin.take().unwrap();
     // The command may exit without reading everything.
@@ -87,7 +94,11 @@ pub fn run_piped(mut command: Command, input: Vec<u8>) -> Output {
     let status = process.exit_code().expect("ended by a signal");
     let stdout = stdout.recv_timeout(TIMEOUT).expect("standard output");
     let stderr = stderr.recv_timeout(TIMEOUT).expect("standard error");
-    Output { status, stdout, stderr: String::from_utf8_lossy(&stderr).into_owned() }
+    Output {
+        status,
+        stdout,
+        stderr: String::from_utf8_lossy(&stderr).into_owned(),
+    }
 }
 
 /// A pseudo-terminal of which the test plays the emulator.
@@ -100,28 +111,43 @@ pub struct Terminal {
 impl Terminal {
     pub fn open() -> Self {
         let fd = unsafe { libc::posix_openpt(libc::O_RDWR | libc::O_NOCTTY | libc::O_NONBLOCK) };
-        assert!(fd >= 0, "open terminal: {}", std::io::Error::last_os_error());
+        assert!(
+            fd >= 0,
+            "open terminal: {}",
+            std::io::Error::last_os_error()
+        );
         let master = unsafe { fs::File::from_raw_fd(fd) };
         assert_eq!(unsafe { libc::grantpt(fd) }, 0, "grant terminal");
         assert_eq!(unsafe { libc::unlockpt(fd) }, 0, "unlock terminal");
         let mut name = [0; 128];
-        assert_eq!(unsafe { libc::ptsname_r(fd, name.as_mut_ptr(), name.len()) }, 0);
+        assert_eq!(
+            unsafe { libc::ptsname_r(fd, name.as_mut_ptr(), name.len()) },
+            0
+        );
         let path = unsafe { std::ffi::CStr::from_ptr(name.as_ptr()) };
         let slave = fs::OpenOptions::new()
             .read(true)
             .write(true)
             .open(path.to_str().expect("terminal path"))
             .expect("open terminal");
-        Self { master, slave, output: Vec::new() }
+        Self {
+            master,
+            slave,
+            output: Vec::new(),
+        }
     }
 
     /// Starts a command as a terminal emulator does: with this as controlling terminal.
-    pub fn start(&self, mut command: Command) -> Running {
+    pub fn start(&self, command: Command) -> Running {
+        self.start_with_stdin(command, self.slave.try_clone().expect("share terminal"))
+    }
+
+    pub fn start_with_stdin(&self, mut command: Command, stdin: impl Into<Stdio>) -> Running {
         let share = || self.slave.try_clone().expect("share terminal");
-        command.stdin(share()).stdout(share()).stderr(share());
+        command.stdin(stdin).stdout(share()).stderr(share());
         unsafe {
             command.pre_exec(|| {
-                if libc::setsid() < 0 || libc::ioctl(0, libc::TIOCSCTTY, 0) < 0 {
+                if libc::setsid() < 0 || libc::ioctl(1, libc::TIOCSCTTY, 0) < 0 {
                     return Err(std::io::Error::last_os_error());
                 }
                 Ok(())
@@ -138,7 +164,10 @@ impl Terminal {
     pub fn expect(&mut self, needle: &str) {
         let deadline = Instant::now() + TIMEOUT;
         loop {
-            let found = self.output.windows(needle.len()).position(|w| w == needle.as_bytes());
+            let found = self
+                .output
+                .windows(needle.len())
+                .position(|w| w == needle.as_bytes());
             if let Some(start) = found {
                 self.output.drain(..start + needle.len());
                 return;
@@ -159,10 +188,25 @@ impl Terminal {
         }
     }
 
+    /// Everything the terminal has shown since the last `expect`.
+    pub fn unread(&mut self) -> String {
+        let mut buffer = [0; 4096];
+        while let Ok(count) = self.master.read(&mut buffer) {
+            if count == 0 {
+                break;
+            }
+            self.output.extend_from_slice(&buffer[..count]);
+        }
+        String::from_utf8_lossy(&std::mem::take(&mut self.output)).into_owned()
+    }
+
     /// The settings that a command could leave changed, in a comparable form.
     pub fn settings(&self) -> String {
         let mut settings: libc::termios = unsafe { std::mem::zeroed() };
-        assert_eq!(unsafe { libc::tcgetattr(self.slave.as_raw_fd(), &mut settings) }, 0);
+        assert_eq!(
+            unsafe { libc::tcgetattr(self.slave.as_raw_fd(), &mut settings) },
+            0
+        );
         format!(
             "{} {} {} {} {:?}",
             settings.c_iflag, settings.c_oflag, settings.c_cflag, settings.c_lflag, settings.c_cc

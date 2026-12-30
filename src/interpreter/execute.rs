@@ -3,12 +3,13 @@
 use super::session::Session;
 use super::{builtins, external, pipeline, redirection};
 use crate::command_line::{Command, Node, Redirection};
+use crate::expansion::expand_delayed;
 use crate::platform;
 use std::io;
 
 /// Runs a whole line.
 pub fn run(session: &mut Session, node: &Node) -> io::Result<()> {
-    // Programs in a pipe or with redirected input cannot restore the terminal.
+    // Keep the controlling terminal independent of command input redirections.
     let _terminal = platform::TerminalGuard::capture();
     run_node(session, node)
 }
@@ -22,8 +23,8 @@ pub fn run_node(session: &mut Session, node: &Node) -> io::Result<()> {
             redirected(session, redirections, |session| run_node(session, body))
         }
         Node::Sequence(parts) => run_while(session, parts, |_| true),
-        Node::And(parts) => run_while(session, parts, |status| status == 0),
-        Node::Or(parts) => run_while(session, parts, |status| status != 0),
+        Node::And(parts) => run_while(session, parts, |succeeded| succeeded),
+        Node::Or(parts) => run_or(session, parts),
         Node::Pipe(parts) => pipeline::run(session, parts),
     }
 }
@@ -44,9 +45,9 @@ fn redirected(
 }
 
 /// Runs the first part, and each next one as long as the status allows it.
-fn run_while(session: &mut Session, parts: &[Node], proceed: fn(i32) -> bool) -> io::Result<()> {
+fn run_while(session: &mut Session, parts: &[Node], proceed: fn(bool) -> bool) -> io::Result<()> {
     for (index, part) in parts.iter().enumerate() {
-        if session.has_ended() || index > 0 && !proceed(session.status) {
+        if session.has_ended() || index > 0 && !proceed(session.command_succeeded()) {
             break;
         }
         run_node(session, part)?;
@@ -54,9 +55,35 @@ fn run_while(session: &mut Session, parts: &[Node], proceed: fn(i32) -> bool) ->
     Ok(())
 }
 
+fn run_or(session: &mut Session, parts: &[Node]) -> io::Result<()> {
+    for (index, part) in parts.iter().enumerate() {
+        if session.has_ended() || index > 0 && session.command_succeeded() {
+            break;
+        }
+        if index > 0 {
+            session.set_status(1);
+        }
+        run_node(session, part)?;
+    }
+    Ok(())
+}
+
 fn run_command(session: &mut Session, command: &Command) -> io::Result<()> {
-    if !builtins::run(session, &command.text)? {
-        external::run(session, &command.text);
+    session.set_command_succeeded(true);
+    let expanded;
+    let text = if session.delayed_expansion {
+        expanded = expand_delayed(&command.text, &session.variables);
+        &expanded
+    } else {
+        &command.text
+    };
+    run_text(session, text)
+}
+
+/// Runs an internal command or a program.
+pub fn run_text(session: &mut Session, text: &[u8]) -> io::Result<()> {
+    if !builtins::run(session, text)? {
+        external::run(session, text);
     }
     Ok(())
 }

@@ -20,6 +20,18 @@ Research modern additions separately: `CMD`, `SETLOCAL`, `ENDLOCAL`, `PUSHD`,
 `TIMEOUT`, `MKLINK`, `FSUTIL` and modern `FOR`/`SET` extensions. Their presence, syntax and
 internal/external status must be tied to the selected Windows CMD version.
 
+The user's initial focus includes `ECHO`, `CD`/`CHDIR`, `DIR`, `COPY` and
+`MOVE`; other requested candidates include `MD`/`MKDIR`, `RD`/`RMDIR`,
+`DEL`/`ERASE`, `REN`/`RENAME`, `TYPE`, `MORE`, `CLS`, `PATH`, `ASSOC`,
+`FTYPE`, `SET`, `SETLOCAL`, `ENDLOCAL`, `IF`, `FOR`, `GOTO`, `CALL`,
+`SHIFT`, `EXIT`, `PAUSE`, `REM`, `VERIFY`, `CMD`, `START`, `PROMPT`, `TITLE`,
+`COLOR`, `DOSKEY`, `HELP`, `PUSHD`, `POPD`, `SUBST`, `DATE`, `TIME`, `VER`,
+`VOL`, `LABEL`, `BREAK` and `CHCP`. Track `SET /A`, `SET /P`, `@` and
+`ELSE` as command options or interpreter syntax rather than assuming they are
+independent command files. This is a research queue, not a claim that every
+item is built in or already implemented; follow the
+[implementation order](README.md#implementation-order).
+
 Research sources include the [historical DOS index](https://www.easydos.com/dosindex.html)
 and the [modern Windows commands index](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/windows-commands).
 Neither source alone establishes the target inventory. See the

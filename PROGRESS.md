@@ -3,6 +3,28 @@
 Newly added specifications do not automatically take priority over existing
 work; select steps using the documented priorities and dependencies.
 
+## User clarification: CMD startup parameters
+
+The user wants all modern `cmd.exe` startup parameters addressed early, with
+most also available through `bat`. Inventory and implement individual
+behaviors subject to their prerequisites and the command-flag workflow.
+`bat` retains Unix-style options and existing meanings, including `-v` for
+version; exact equivalents, names and exceptions remain to be decided per
+parameter. This priority does not interrupt the current shared-state increment.
+See `specifications/07-command-interpreter-and-batch/01-cli-and-nested-cmd.md`.
+
+## User clarification: command implementation order
+
+The user wants the interpreter and filesystem foundations first, optionally
+one external command as a proof of concept, and then internal commands as
+fully as practical before broad external-command work. `WHERE`, `DOSKEY` and
+`TREE` are examples, not a selected proof; an actual `cmd.exe` file/module
+route could also demonstrate the mechanism. After the internal milestone the
+user will decide whether external commands should be separate projects. The
+optional proof is not a blocker. Within the active scope preserve historical
+tiers and prioritize frequently used eligible commands. See
+`specifications/08-command-catalogue-and-utilities/README.md`.
+
 ## User clarification: session environment and executable files
 
 The user superseded the previous direct-program environment decision: all
@@ -15,10 +37,11 @@ is run natively even with an `.exe` extension; Windows-style extension and
 product dispatch apply to files without native execute permission.
 
 The startup session environment reaches prompt-session children, direct
-programs, and the temporary `-c`/`-k` shells. The latter still use `sh`,
-which can itself change the environment; nested sessions, batch dispatch and
-product module loading remain incomplete. Select implementation steps by the
-existing priorities and dependencies.
+programs, and the top-level `-c`/`-k` interpreter routes. Executable text
+without an interpreter still falls back to `sh`, which can itself change the
+environment; nested sessions, batch dispatch and product module loading remain
+incomplete. Select implementation steps by the existing priorities and
+dependencies.
 
 ## User clarification: unrepresentable Linux names
 
@@ -47,7 +70,1160 @@ This individual-path warning is specified but **not implemented yet**.
   Real Windows/WSL and Wine behavior for these names and escaping was not
   tested. This experiment does not implement the session PATH changes above.
 
+## Next step
+
+Select one new small step, following `AI-setup/prompt.txt` and the user
+priorities above. The shared-state file boundary from
+`specifications/04-shared-state/01-state-files.md` is **closed within the scope
+the user set on 2026-12-30**: do not resume hardening against changes by the
+same user or root, including the "Next action" notes in the entries below.
+
+Still open, to be taken up with the work that needs them:
+
+- The store is not yet used by sessions (`SUBST`, file attributes).
+- Persistent link metadata and the in-process fallback for an account without
+  a home directory are not implemented.
+- Access by another user was not tested.
+- On non-Linux Unix an owned mode-000 directory is rejected; `open_current`
+  is unsupported there anyway.
+
+## Current item: startup parameter `/Q` as `bat -q`
+
+- Selected specification:
+  `specifications/07-command-interpreter-and-batch/01-cli-and-nested-cmd.md`,
+  early startup-parameter milestone. Status: **done**.
+- Priority: user-requested early CMD startup parameters; `/Q` has no missing
+  prerequisite because the session echo state already exists.
+- Scope: `-q`/`--quiet` starts a session with echo off, for the prompt, `-c`
+  and `-k`; reject it with `PROGRAM`. `cmd /q` waits for a nested `cmd`.
+- Evidence: Microsoft `cmd` reference (updated 2025-10-22): "/q Turns echo
+  off". Wine 10.0 observation on 2026-12-30. Not verified on Windows.
+- Checks: reference case `quiet`, invocation and terminal tests, failing
+  first. Regression:
+  `bash scripts/test-focused.sh --test invocation --test terminal --test
+  reference --test session --test environment --test dos_directory`.
+  Implementation in an isolated copy; at most three attempts.
+- Baseline (2026-12-30, resumed iteration): `bash scripts/test-focused.sh
+  --test invocation --test terminal --test reference --test session --test
+  environment --test dos_directory` passed (10, 25, 23, 6, 21 (1 ignored), 12
+  tests). No `quiet` test or code existed yet.
+- Plan: failing tests first in `tests/invocation.rs` (`-q -c echo` prints
+  `ECHO is off.`, `-q -k`, `--quiet`, `-q PROGRAM` rejected, `-q` before
+  `-c`) and `tests/terminal.rs` (no prompt at a terminal). Reference case
+  `tests/reference/quiet.{bat,out}` uses nested `cmd /q`, which `bat` cannot
+  run yet, so `tests/reference.rs` keeps it ignored with that reason.
+- Red: `bash scripts/test-focused.sh --test invocation --test terminal`
+  failed for the expected reason (`-q` taken as a program:
+  `cannot run the command: No such file or directory`).
+- Implementation (attempt 1): `Context::quiet` in `src/interpreter/mod.rs`,
+  `Session::new` starts with `echo: !quiet`, `src/bin/bat.rs` accepts `-q` /
+  `--quiet` among the leading options (any order with `-m`), rejects it with
+  `PROGRAM` (status 127), and `--help` documents it. One test expectation of
+  mine was wrong (`-q -k echo` plus input prints two lines) and was corrected.
+- Result: `bash scripts/test-focused.sh` (all tests) passed. Status: **done**.
+  Wine 10.0 gives the `quiet` case's expected output
+  (`bash scripts/wine-reference.sh tests/reference/quiet.bat`); other cases in
+  the full wine run differ as before (streams: pipes, messages). Not verified
+  on Windows. `tests/reference.rs::quiet_matches_the_recorded_cmd_output` is
+  ignored until `bat` can start a nested `cmd`.
+- Next action: pick the next startup parameter from
+  `07-command-interpreter-and-batch/01-cli-and-nested-cmd.md` (for example
+  `/S`, `/D` or `/V`) with a new item.
+
+## Current item: inventory of the `cmd` startup parameters
+
+- Selected specification:
+  `specifications/07-command-interpreter-and-batch/01-cli-and-nested-cmd.md`,
+  early startup-parameter milestone (inventory). Status: **done**.
+- Why this one: `/Q` is done; every other parameter (`/S /D /A /U /T /E /F /V`)
+  has a missing prerequisite (no delayed expansion, extensions switch,
+  AutoRun, COLOR, completion or Unicode output yet), and the specification
+  asks first for a versioned inventory with `bat` equivalents.
+- Checks: documentation only (no code); regression not affected. Source:
+  Microsoft `cmd` reference, updated 2025-10-22.
+- Result: wrote `specifications/08-command-catalogue-and-utilities/help/cmd.md`
+  (parameter table with prerequisites, proposed `bat` forms as open decisions)
+  and linked it from the help README. No code or tests changed, so no test
+  run was needed. Status: **done** (documentation only).
+- Next action: the cheapest prerequisite is `!VAR!` delayed expansion in
+  `src/expansion` (unlocks `/V`); select it as a new item with failing
+  expansion tests first. The option names in `cmd.md` need the user's
+  decision before implementation.
+
+## Current item: delayed expansion `/V:ON` as `bat --delayed-expansion`
+
+- Selected specification:
+  `specifications/07-command-interpreter-and-batch/01-cli-and-nested-cmd.md`
+  (early startup parameters; prerequisite for `/V`). Status: **done**.
+- Scope: `--delayed-expansion[=on|off]` (default off; bare option means on;
+  other values rejected; refused with `PROGRAM`) makes each command expand
+  `!name!`, `!name:old=new!` and `!name:~start,length!` when it runs, after the
+  percent phase. Evidence (wine 10.0 probe, not Windows-verified): unknown
+  name gives empty, a lone `!` is dropped, `!!` gives empty, values inserted by
+  `!` are not expanded again, `%v%` is still fixed before the command runs.
+  Not covered (listed as limitations): `^!` escaping (wine's answer looked
+  wrong, so not recorded), redirection targets, `SETLOCAL` and `FOR` variables.
+- Checks (failing first): unit tests in `tests/expansion.rs`, invocation tests
+  in `tests/invocation.rs`, reference case `tests/reference/delayed.{bat,out}`
+  (needs `setlocal`; ignored in `tests/reference.rs` until `bat` has it).
+  Regression: `bash scripts/test-focused.sh` (all tests). Baseline: all green
+  after the `-q` step.
+- Red: stub `expand_delayed` (text unchanged); `bash scripts/test-focused.sh
+  --test expansion --test invocation` failed on 3 expansion and 2 invocation
+  tests, for the expected reason.
+- Implementation (attempt 1): `src/expansion/delayed.rs` (`expand_delayed`),
+  `substitution::apply` takes the terminator (`%` or `!`),
+  `src/interpreter/settings.rs` (`Settings`: `-q`, `--quiet`,
+  `--delayed-expansion[=on|off]`, refusal with `PROGRAM`) replaces `quiet` in
+  `Context`, `Session::delayed_expansion`, and `execute::run_command` expands
+  the command text just before it runs. `--help` documents the option.
+- Result: `bash scripts/test-focused.sh` (all tests) passed; status **done**.
+  Reference case `delayed` matches wine 10.0 (not Windows); its Rust test is
+  ignored until `bat` has `SETLOCAL`. Limitations: `^!` escaping, redirection
+  targets, `FOR` variables and `SETLOCAL ENABLEDELAYEDEXPANSION` are not
+  covered; an incomplete modifier such as `!v:x` drops the `!`.
+- Next action: `SETLOCAL`/`ENDLOCAL` (including `ENABLEDELAYEDEXPANSION`) is
+  the next prerequisite for batch use of `!`; or the next startup parameter
+  from `help/cmd.md` (`/E`).
+
+## Current item: `SETLOCAL` and `ENDLOCAL` outside batch files
+
+- Selected specification:
+  `specifications/07-command-interpreter-and-batch/05-environment-and-scopes.md`
+  (acceptance: "test the documented modern CMD behavior of `SETLOCAL` outside
+  batch files"). Status: **done**.
+- Why: `bat` cannot run batch files yet, so only the no-effect behavior is
+  reachable; scoping inside batch files waits for batch execution.
+- Scope: both commands succeed, leave variables, error level and delayed
+  expansion untouched (including `ENABLEDELAYEDEXPANSION` and
+  `DISABLEDELAYEDEXPANSION`), at the prompt, with `-c` and `-k`.
+- Evidence: Microsoft says `SETLOCAL` has no effect outside batch files (see
+  05-compatibility-and-sources.md); wine 10.0 probe with `cmd /c`: variable
+  set inside stays after `endlocal`, `setlocal enabledelayedexpansion` does not
+  enable `!v!`, `setlocal disabledelayedexpansion` does not disable it, error
+  level stays 0, `setlocal bogus` succeeds. Not verified on Windows.
+- Checks (failing first): `tests/invocation.rs` and reference case
+  `tests/reference/setlocal.{bat,out}` (uses nested `cmd /c`, ignored in
+  `tests/reference.rs`). Regression: `bash scripts/test-focused.sh`.
+- Red: `bash scripts/test-focused.sh --test invocation` failed on
+  `setlocal_and_endlocal_have_no_effect_outside_batch_files` because
+  `setlocal` was unknown (status 9009).
+- Implementation (attempt 1): `SETLOCAL` and `ENDLOCAL` are accepted without
+  effect in `src/interpreter/builtins.rs`.
+- Result: `bash scripts/test-focused.sh` (all tests) passed; status **done**.
+  Reference case `setlocal` matches wine 10.0 in content (CRLF only differs
+  in my ad hoc diff; `reference.rs` compares by lines); its Rust test is
+  ignored until `bat` can start a nested `cmd`. Not verified on Windows.
+- Limitations: no scoping, no `ENABLEEXTENSIONS`/`ENABLEDELAYEDEXPANSION`
+  effect, arguments are not validated (wine accepts `setlocal bogus`; Windows
+  unverified). Everything inside batch files waits for batch execution.
+- Next action: batch file execution is now the prerequisite for `SETLOCAL`
+  scoping, `%~` and `!` in batch files; check
+  `04-batch-and-flow-control.md` for the first small step, or take `/E`.
+
+## Current item: first batch execution (`.bat`/`.cmd`, parameters, `EXIT /B`)
+
+- Selected specification:
+  `specifications/07-command-interpreter-and-batch/04-batch-and-flow-control.md`
+  and `07-program-resolution.md`. Status: **done**. Prerequisite for
+  `SETLOCAL` scoping, `/E`, and `!`/`%~` in batch files.
+- Scope (one small step): a command whose program word ends in `.bat` or `.cmd`
+  runs that file in the same session when the file exists, whether or not it
+  has execute permission (so a shebang cannot make it loop; other executable
+  files stay native, per `07-program-resolution.md`); `%0`-`%9`, `%*`, `%~n`; `@` and `ECHO`
+  display; `EXIT /B [n]` leaves only the batch; end of file returns; minimal
+  `CALL name args` (the reference cases need it; no `:label`); a depth limit
+  of our own against stack exhaustion. No labels, `GOTO`, `IF`, `FOR`, `SHIFT`,
+  PATHEXT search for names without extension, `%~dp0` modifiers, `bat FILE.bat`
+  direct route.
+- Evidence: wine 10.0 probe (not Windows-verified), recorded in the reference
+  case `tests/reference/batch.{bat,out}`; the case writes its helper batch
+  files itself and uses `call`, since a direct invocation from a batch file
+  does not return.
+- Checks (failing first): `tests/invocation.rs` plus `tests/reference.rs`
+  (the case runs at bat's prompt, so it is not ignored this time).
+  Regression: `bash scripts/test-focused.sh`.
+- Result: **done**. Files: `src/interpreter/batch.rs` (run, depth limit 100,
+  CRLF handling), `Arguments::parse`, `programs::Missing::NotExecutable(path)`,
+  `CALL` and `EXIT /B` in `builtins.rs`, `Session::{batch_depth, leave_batch}`,
+  `repl::read_and_run` with a `Source`. Full `bash scripts/test-focused.sh`
+  green; `batch_files_match_the_recorded_cmd_output` matches wine.
+- Limitations: `EXIT /B` without a number keeps the current errorlevel per the
+  documentation (wine returned 0; not tested). The echo display of commands in
+  a batch file (prompt + command, when echo is on) is unverified; wine adds a
+  blank line and a trailing space. `%~dp0`-style modifiers and `CALL :label`
+  give an error.
+  A direct `x.bat` call returns to the prompt (cmd.exe also continues, but a
+  batch calling a batch without `call` should not return; not implemented).
+- Next action: `SETLOCAL` scoping in batch files (un-ignore the `setlocal` and
+  `delayed` reference tests), then labels/`GOTO`, `IF`, `FOR`, or `/E`.
+
+## Current item: `SETLOCAL`/`ENDLOCAL` scoping in batch files
+
+- Selected specification:
+  `specifications/07-command-interpreter-and-batch/05-environment-and-scopes.md`.
+  Status: **done**.
+- Scope (one small step): `SETLOCAL` saves the variables (and the delayed
+  expansion state, with `ENABLEDELAYEDEXPANSION`/`DISABLEDELAYEDEXPANSION`);
+  `ENDLOCAL` restores them; a batch file that ends or leaves with `EXIT /B`
+  restores what its unmatched `SETLOCAL`s saved. Outside batch files the
+  commands stay no-ops. Current directory handling: decided after the wine probe.
+- Checks (failing first): `tests/invocation.rs` and a new reference case
+  `tests/reference/scope.{bat,out}`. Regression:
+  `bash scripts/test-focused.sh`.
+- Result: **done**. `src/interpreter/scope.rs` (`Session::{begin_scope,
+  end_scope, end_scopes_of_batch}`), `Variables: Clone`, `setlocal` in
+  `builtins.rs`, `batch.rs` ends open scopes. Reference case
+  `tests/reference/scope.{bat,out}` matches wine (checked with
+  `bash scripts/wine-reference.sh`); full `bash scripts/test-focused.sh` green.
+  The directory case is an invocation test, because bat has no `MD` yet.
+- Limitations: only the current drive's directory is restored; `ENABLEEXTENSIONS`
+  has no effect; the `setlocal` and `delayed` reference tests stay ignored
+  (they need a nested `cmd`). Not verified on Windows.
+- Next action: labels/`GOTO` or `IF` in batch files, `MD`/`RD`, or `/E`.
+
+## Current item: labels and `GOTO` in batch files
+
+- Selected specification:
+  `specifications/07-command-interpreter-and-batch/04-batch-and-flow-control.md`
+  ("missing/duplicate labels", "conditional flow"). Status: **in progress**.
+- Scope (one small step): lines `:label` are skipped when run; `GOTO label`
+  and `GOTO :EOF` in the running batch file (the rest of the line stops, the
+  next line is the one after the label; `:EOF` ends the batch and keeps the
+  error level); a missing label reports an error and ends the batch file.
+  Details (case, trailing text, duplicates) follow the wine probe.
+  Out of scope: `CALL :label`, `IF`, `FOR`.
+- Design: `batch.rs` gets its own read loop over the file, which can move to a
+  label; `GOTO` only records the request in the session, like `EXIT /B`.
+- Checks (failing first): reference case `tests/reference/goto.{bat,out}`
+  (run as a batch file) plus invocation tests. Regression:
+  `bash scripts/test-focused.sh`.
+- Result: **done**. Wine 10.0: the first label of a name wins (later duplicates
+  are never reached), names match without regard to case, text after the label
+  name is ignored (`goto one two`), `::` lines are comments, `GOTO :EOF` ends
+  the batch and keeps the error level, a `GOTO` in a called batch stays in it,
+  a `GOTO` stops the rest of its line (`&&`, `&`), and a missing label ends the
+  batch file with error level 1 (wine's message differs from Windows; the
+  Windows text "The system cannot find the batch label specified - NAME" is
+  used and is not wine-verified). New: `src/interpreter/labels.rs`, the own read
+  loop `batch::run_lines` (`read_and_run` is for the prompt only), `GOTO` in
+  `builtins.rs`, `Session::{request_jump, take_jump}`. Reference case
+  `tests/reference/goto.{bat,out}` matches wine; invocation test for the
+  missing label; full `bash scripts/test-focused.sh` green. Not verified on Windows.
+- Limitations: a label with leading blanks is treated as a label (wine did not
+  find one; unverified either way, so not in the case); `CALL :label`, `GOTO`
+  from inside a parenthesized block, label-name length limits are not covered.
+- Next action: `IF` (needed for loops), `CALL :label`, `MD`/`RD`, or `/E`.
+
+
+- Selected specification:
+  `specifications/07-command-interpreter-and-batch/04-batch-and-flow-control.md`
+  ("parameters beyond nine, SHIFT"). Status: **in progress**.
+- Scope (one small step): `SHIFT` and `SHIFT /n` (n = 0-9) change `%0`-`%9`
+  of the running batch file; `%*` stays as it was (to be confirmed by wine).
+  The parameters move from the call of `read_and_run` into the session, as
+  one frame per running batch file. Outside batch files: decided by the probe.
+- Checks (failing first): reference case `tests/reference/shift.{bat,out}`
+  (run as a batch file) plus an invocation test. Regression:
+  `bash scripts/test-focused.sh`.
+- Result: **done**. Wine 10.0 showed: `SHIFT` also shifts `%0`; `SHIFT /n` keeps
+  `%0`..`%(n-1)`; `%*` is unchanged; a called batch file has its own
+  parameters; `SHIFT` outside a batch file does nothing (errorlevel 0).
+  Parameters now live in `Session::arguments` (one `Arguments` per running
+  batch file); `repl::read_and_run` takes `in_batch: bool` instead of a
+  `Source`; `Arguments::shift`; `shift` in `builtins.rs`. Reference case
+  `tests/reference/shift.{bat,out}` matches wine (checked with
+  `bash scripts/wine-reference.sh`); invocation test for `%9` after two
+  shifts; full `bash scripts/test-focused.sh` green. Not verified on Windows.
+- Limitations: `%*` after `SHIFT` keeps the original text (as cmd does); a
+  `SHIFT` with a bad option such as `/x` acts as plain `SHIFT` (unverified).
+- Next action: labels/`GOTO` (needs seekable batch input), `IF`, `MD`/`RD`, or `/E`.
+
+### Cancelled: state-file replacement during open
+
+- Selected specification: `specifications/04-shared-state/01-state-files.md`.
+  Status: **cancelled by user decision, out of scope**; only the baseline was
+  run, and no code or tests changed. The existing non-blocking open followed by
+  the regular-file check remains. The plan below is kept as history.
+- Scope: pin the final entry without opening a device, then open only that
+  verified regular file through a validated Linux procfs descriptor directory.
+  Leave the existing non-Linux behavior unchanged and explicitly unresolved.
+  Individual entry replacement during writes, lock and ancestor races are
+  outside this increment.
+- Acceptance: a deterministic interposer swaps a regular state file for a
+  test-owned FIFO at the check/open boundary; the FIFO must never be opened
+  for reading, and a pinned original or explicit error is acceptable. A
+  missing/invalid procfs must be reported, not silently bypassed. Existing
+  format, missing-file, symlink, concurrent-update and recovery tests remain
+  green. All fixtures and subprocesses are disposable and time-bounded.
+- Baseline and final regression:
+  `timeout --kill-after=5s 180s bash scripts/test-focused.sh --test shared_state --test session --test mappings --test environment --test invocation`.
+  Add focused Linux tests and demonstrate their expected failures before
+  implementation; then run the focused and final regressions, build, Clippy,
+  formatting and whitespace checks.
+- Baseline: the five-suite command above passed: shared_state 32/32, session
+  21 passed and 1 ignored, mappings 12/12, environment 25/25, invocation 23/23.
+- Next action: add deterministic tests.
+
+### Resumption: state writes after boot-directory replacement
+
+- Selected specification: `specifications/04-shared-state/01-state-files.md`.
+  Status: **in progress**. A directory can be replaced after lock validation,
+  including during an update callback or immediately before its rename.
+- Scope: keep state-file operations associated with the existing pinned boot
+  directory rather than resolving the replaceable directory pathname again.
+  Exercise both replacement inside the callback and a deterministic Linux
+  rename interposition. Do not claim to resolve replacement of individual
+  entries, locks, ancestors, or initial directory setup.
+- Acceptance: a replacement directory and its files remain unchanged; report
+  replacement explicitly, including whether the original directory may already
+  have been committed. Ordinary concurrent updates, format validation, and
+  recovery must remain intact.
+- Baseline and final regression:
+  `timeout --kill-after=5s 180s bash scripts/test-focused.sh --test shared_state --test session --test mappings --test environment --test invocation`.
+  Demonstrate the new focused tests fail before implementation, then rerun the
+  focused and five-suite regressions plus build, Clippy, formatting and
+  whitespace checks. All tests use disposable paths and bounded subprocesses.
+- Baseline: the five-suite command above passed: shared_state 29/29, session
+  21 passed and 1 ignored, mappings 12/12, environment 25/25, invocation 23/23.
+- Red: `timeout --kill-after=5s 180s bash scripts/test-focused.sh --test
+  shared_state` ran 31 tests: 29 passed and both new tests failed as expected.
+  The callback replacement overwrote the outside state with `BAT1new`; the
+  interposed rename replaced the outside state with an unrelated temporary
+  file. The latter confirms the swap occurred immediately before rename.
+- First fix: state reads, temporary creation, rename and directory sync now use
+  the pinned boot directory. A pre-commit replacement is reported; a detected
+  post-commit replacement explicitly reports that the original was committed.
+  Pre-commit errors leave and identify the temporary file rather than
+  attempting a potentially unsafe name-based cleanup. The focused command
+  above passed 31/31.
+- Review/refactor: split staging and replacement from transaction coordination.
+  Added a deterministic injected-rename-failure test proving that the
+  reported temporary file remains, old state survives, and a later write
+  succeeds. The focused command above passed 32/32 after refactoring.
+- Final: the planned bounded five-suite command passed: shared_state 32/32,
+  session 21 passed and 1 ignored, mappings 12/12, environment 25/25, and
+  invocation 23/23. The two replacement regressions and the new failure test
+  passed.
+- `timeout --kill-after=5s 120s cargo build --offline --locked`,
+  `timeout --kill-after=5s 180s cargo clippy --offline --locked --all-targets`,
+  `timeout --kill-after=5s 30s rustfmt --edition 2021 --check
+  src/platform/state_files.rs src/shared_state.rs tests/shared_state.rs` and
+  `git diff --check` passed. Clippy retains the existing
+  `src/module_file.rs:54` `chunks_exact_to_as_chunks` warning.
+- Status: **this boot-directory substitution increment is addressed; the
+  overall shared-state step remains in progress**. A file entry can still
+  change between its regular-file check and open, including substitution of
+  a device; individual entry, lock and ancestor races are not solved. A
+  concurrent replacement after the final check can also go unnoticed, though
+  the state-file operation remains anchored to the original directory.
+  Deterministic rename tests require Linux, `cc` and dynamic interposition.
+  Non-Linux Unix, macOS, Windows and cross-user behavior were not tested.
+  The earlier non-Linux owned mode-000 directory regression remains open.
+- Next action: investigate a safe, testable solution for individual state-file
+  entry replacement and existing lock/ancestor hazards; also retain the
+  non-Linux permission-repair blocker. Do not integrate the shared-state
+  prototype into sessions or claim completion until its required boundaries
+  are ready.
+
+### Resumption: directory permission replacement race
+
+- Selected specification: `specifications/04-shared-state/01-state-files.md`.
+  Status: **in progress**. `private_directory` checks a path and later changes
+  permissions by resolving it again, so a replacement symlink can change an
+  unrelated directory's permissions.
+- Scope: use a Linux-only, test-owned syscall interposer in a bounded subprocess
+  to swap the exact disposable directory just before its permission change.
+  Require an explicit error and unchanged unrelated permissions. Then operate
+  on an opened, no-follow directory handle, validating ownership and identity.
+  This does not claim to solve races in ancestor directories or later state
+  file operations. The container has `/usr/bin/cc`; the test will compile its
+  disposable interposer inside its temporary directory without network access.
+- Baseline and final regression:
+  `timeout --kill-after=5s 180s bash scripts/test-focused.sh --test shared_state --test session --test mappings --test environment --test invocation`.
+  Verify the focused regression fails for the observed permission change
+  before implementation. Then rerun it and the same five-suite regression,
+  formatting, build, Clippy and whitespace checks. If deterministic
+  interception is unavailable, record that blocker; do not claim a race was
+  tested from timing alone.
+- Baseline: the bounded five-suite command above passed: shared_state 25/25,
+  session 21 passed and 1 ignored, mappings 12/12, environment 25/25, and
+  invocation 23/23.
+- Red: `timeout --kill-after=5s 180s bash scripts/test-focused.sh --test
+  shared_state` ran 27 tests: 26 passed and the new race test failed. The
+  test-owned interposer confirmed the exact directory swap immediately before
+  `chmod`; the unrelated disposable directory changed from mode 0755 to 0700.
+  The ordinary existing-directory permission-repair test passed.
+- First fix: the focused suite passed 27/27 using a validated no-follow
+  directory handle. Review revealed a coupled regression: an owned directory
+  with mode 000 could previously be repaired but cannot be opened for reading.
+  An additional focused test failed as expected with `Permission denied`
+  (27 passed, 1 failed).
+- Second fix: on Linux, open an unreadable directory with `O_PATH` and repair
+  its permissions using its pinned descriptor's entry in a verified procfs
+  directory. An unavailable or non-procfs `/proc/self/fd` produces an error.
+  The focused suite passed 28/28, then 29/29 after adding an interposed race
+  test for the mode-000 fallback. Both race tests verify the unrelated target
+  retains mode 0755 and the pinned original becomes mode 0700.
+- After refactoring and formatting, the planned bounded five-suite command
+  passed: shared_state 29/29, session 21 passed and 1 ignored, mappings 12/12,
+  environment 25/25, and invocation 23/23.
+- `timeout --kill-after=5s 120s cargo build --offline --locked`,
+  `timeout --kill-after=5s 180s cargo clippy --offline --locked --all-targets`,
+  `rustfmt --edition 2021 --check src/shared_state.rs tests/shared_state.rs`
+  and `git diff --check` passed. Clippy retained the existing
+  `src/module_file.rs:54` `chunks_exact_to_as_chunks` warning.
+- Status: **this final-component permission race is addressed on Linux; the
+  overall shared-state step remains in progress**. The Linux tests require a C
+  compiler, dynamic interposition and procfs; unavailable/non-procfs error
+  behavior was not separately exercised. Non-Linux Unix, macOS, Windows and
+  cross-user cases were not tested. On non-Linux Unix the new read-open can
+  reject an owned mode-000 directory that the previous pathname chmod repaired;
+  a safe platform equivalent and native verification remain open. Ancestor
+  substitutions and later pathname operations remain susceptible to races.
+- Next action: investigate a safe no-read directory permission repair on other
+  Unix hosts and the remaining parent-directory replacement hazards; do not
+  claim cross-platform completion without native tests. Continue shared-state
+  integration only when its required safety boundaries are ready.
+
+### Resumption: replaced state directory
+
+- Selected specification: `specifications/04-shared-state/01-state-files.md`.
+  Status: **in progress**. A previously opened store can follow a substituted
+  boot directory even when the original lock inode is moved into the
+  replacement; lock identity alone does not establish directory identity.
+- Scope: pin the validated boot directory while a store exists and reject a
+  missing, replaced or symlinked final boot-directory path before a transaction
+  and again after waiting for its lock. Focused disposable-directory tests
+  cover a symlink to the moved directory and a different directory containing
+  the moved original lock; neither may access or change state. This does not
+  solve ancestor substitutions or replacement after validation.
+- Baseline and final regression:
+  `timeout --kill-after=5s 180s bash scripts/test-focused.sh --test shared_state --test session --test mappings --test environment --test invocation`.
+  Run the focused tests first against the old implementation and demonstrate
+  the intended failures; then run the focused and final regression, formatter,
+  build, Clippy and whitespace checks.
+- Baseline: the bounded five-suite command above passed: shared_state 22/22,
+  session 21 passed and 1 ignored, mappings 12/12, environment 25/25, and
+  invocation 23/23.
+- Red: `timeout --kill-after=5s 180s bash scripts/test-focused.sh --test
+  shared_state` ran 25 tests: 22 passed and the three new tests failed as
+  expected. The store accepted a symlink, wrote into a different directory
+  carrying the original lock, and a waiting writer also reported `accepted`
+  after that replacement. The waiting case observed the FLOCK waiter via
+  `/proc/locks` before replacing the directory.
+- Fix: retain an open, no-follow directory handle and compare its identity
+  with the final boot-directory path before opening the lock and after lock
+  acquisition. Check that the retained directory is still private. This
+  detects the tested stable replacements without changing the replacement
+  lock's permissions.
+- After the first fix,
+  `timeout --kill-after=5s 180s bash scripts/test-focused.sh --test shared_state`
+  passed 25/25. Following test-helper refactoring and formatting, the planned
+  five-suite command passed: shared_state 25/25, session 21 passed and 1
+  ignored, mappings 12/12, environment 25/25, and invocation 23/23.
+- `timeout --kill-after=5s 120s cargo build --offline --locked`,
+  `timeout --kill-after=5s 180s cargo clippy --offline --locked --all-targets`,
+  `rustfmt --edition 2021 --check src/shared_state.rs tests/shared_state.rs`
+  and `git diff --check` passed. Clippy retained the existing
+  `src/module_file.rs:54` `chunks_exact_to_as_chunks` warning.
+- Status: **this limited directory-identity safeguard is tested on Linux;
+  shared state remains in progress**. A directory can still change after a
+  check or during initialization; ancestor symlinks/replacements and
+  pathname-based operations remain unresolved. The waiting test relies on
+  `/proc/locks`; other Unix systems, macOS, Windows and cross-user behavior
+  were not tested. Session integration, no-home fallback, persistent links
+  and legacy migration remain open.
+- Next action: address the `private_directory` permission change through a
+  pathname after `symlink_metadata`: a replacement between those calls can
+  change permissions on an unintended target. Design a safe, repeatable
+  regression and prefer operating on a validated directory handle, without
+  claiming this alone solves parent-directory races.
+
+### Resumption: lock replaced while a writer waits
+
+- Selected specification: `specifications/04-shared-state/01-state-files.md`.
+  Status: **in progress**. A transaction can validate its lock, wait for that
+  lock, and continue after the path has been replaced with a different lock.
+- Scope: use isolated Linux processes and observable OS lock-wait evidence to
+  reproduce the replacement after validation and before acquisition; require
+  an explicit error and unchanged state. Revalidate the acquired lock against
+  its current path before a transaction starts. Do not claim to solve
+  replacement after revalidation, new-store or directory races, and do not
+  extend locks to mapped-drive use.
+- Baseline and final regression:
+  `timeout --kill-after=5s 180s bash scripts/test-focused.sh --test shared_state --test session --test mappings --test environment --test invocation`.
+  Add a bounded focused regression; prove it fails for the intended reason
+  before implementation. Then rerun the focused and five-suite checks, build,
+  Clippy, formatting and whitespace checks. If actual wait observation is not
+  available in the isolated runner, record the blocker rather than relying on
+  timing sleeps.
+- Baseline: the bounded five-suite command above passed: shared_state 21/21,
+  session 21 passed and 1 ignored, mappings 12/12, environment 25/25, and
+  invocation 23/23.
+- Red: `timeout --kill-after=5s 180s bash scripts/test-focused.sh --test
+  shared_state` ran 22 tests: 21 passed and the new test failed because the
+  writer reported `accepted`. The test observed the child's FLOCK waiter in
+  `/proc/locks` before renaming the lock, so it did not depend on a sleep to
+  place the replacement.
+- Fix: each read, write and update now uses the same acquisition helper.
+  Immediately after `flock` succeeds, it compares the opened lock to the
+  current non-symlink path and checks that the opened file still has one link.
+  On failure the file handle is dropped, releasing its lock before returning
+  an error. This catches replacement during the wait, including a rename of
+  the old lock that leaves it with one link.
+- After the first fix,
+  `timeout --kill-after=5s 180s bash scripts/test-focused.sh --test shared_state`
+  passed 22/22. After formatting, the planned bounded five-suite command
+  passed: shared_state 22/22, session 21 passed and 1 ignored, mappings 12/12,
+  environment 25/25, and invocation 23/23.
+- `timeout --kill-after=5s 120s cargo build --offline --locked`,
+  `timeout --kill-after=5s 180s cargo clippy --offline --locked --all-targets`,
+  `rustfmt --edition 2021 --check src/shared_state.rs tests/shared_state.rs`
+  and `git diff --check` passed. Clippy retained the existing
+  `src/module_file.rs:54` `chunks_exact_to_as_chunks` warning.
+- Status: **this waiting-lock case is fixed and tested on Linux; the overall
+  shared-state step remains in progress**. The test relies on Linux
+  `/proc/locks`; other Unix systems, macOS, Windows and cross-user behavior
+  were not tested. Replacement after the post-lock check, a newly opened
+  store accepting a replacement, directory/path races, integration, no-home
+  fallback, persistent links and legacy migration remain open.
+- Next action: assess the remaining directory/path replacement hazards and the
+  smallest safe next increment before shared-state integration. Preserve the
+  user's early CMD startup-parameter priority once its prerequisites and the
+  required command workflow are ready.
+
+### Resumption: replaced lock after opening a store
+
+- Selected specification: `specifications/04-shared-state/01-state-files.md`.
+  Status: **in progress**. A previously opened store currently accepts a new
+  lock file at the same path after the original is removed or replaced; two
+  existing stores can consequently synchronize on different files.
+- Scope: retain the lock identity observed when opening a store and refuse
+  subsequent transactions if that file is missing or has been replaced. Do
+  not recreate a missing lock from an existing store or alter the replacement's
+  permissions. This is one incremental safeguard, not a claim that replacement
+  during a transaction, new stores, or directory/path races are solved.
+- Baseline and final regression:
+  `timeout --kill-after=5s 180s bash scripts/test-focused.sh --test shared_state --test session --test mappings --test environment --test invocation`.
+  Add focused disposable-directory tests for a missing and a replaced lock,
+  observe the expected failures before implementation, then run the same
+  bounded regression, formatting, build, Clippy and whitespace checks.
+- Baseline: the bounded five-suite command above passed: shared_state 19/19,
+  session 21 passed and 1 ignored, mappings 12/12, environment 25/25, and
+  invocation 23/23.
+- Red: `timeout --kill-after=5s 180s bash scripts/test-focused.sh --test
+  shared_state` ran 21 tests: 19 passed and both new tests failed as expected.
+  An existing store recreated the missing lock, and opening a replacement
+  changed its mode from 0700 to 0600.
+- Fix: `StateStore` retains an open handle to its original lock, so the inode
+  cannot be reused while the store exists. Later transactions open without
+  creating a file, compare device/inode with that handle, and reject a different
+  lock before changing its permissions. Each transaction still opens a separate
+  lock handle, so cloned stores retain normal thread/process locking.
+- After the first fix,
+  `timeout --kill-after=5s 180s bash scripts/test-focused.sh --test shared_state`
+  passed 21/21. The planned five-suite command then passed: shared_state 21/21,
+  session 21 passed and 1 ignored, mappings 12/12, environment 25/25, and
+  invocation 23/23.
+- `timeout --kill-after=5s 120s cargo build --offline --locked`,
+  `timeout --kill-after=5s 180s cargo clippy --offline --locked --all-targets`,
+  `rustfmt --edition 2021 --check src/shared_state.rs tests/shared_state.rs`,
+  and `git diff --check` passed. Clippy retained the existing
+  `src/module_file.rs:54` `chunks_exact_to_as_chunks` warning.
+  `rustfmt --edition 2021 --check src/platform.rs` did not pass because of
+  pre-existing formatting in that file and `src/platform/encoding.rs`; the
+  added identity helper itself needs no formatting change. Unrelated formatting
+  was left untouched.
+- Status: **this limited safeguard is implemented and tested on Linux; the
+  overall shared-state step remains in progress**. A replacement after the
+  check, including while waiting for the lock, is not prevented; a newly opened
+  store can also accept a replacement. Directory/path races, integration,
+  no-home fallback, persistent links, legacy migration and cross-user checks
+  remain open. Other Unix systems, macOS and Windows were not tested.
+- Next action: investigate a bounded regression for replacement while a
+  transaction waits for the lock, including how to detect it without claiming
+  to solve later directory/path races. Keep locks scoped to state transactions,
+  not mapped-drive use.
+
+### Resumption: exhausted temporary names
+
+- Selected specification: `specifications/04-shared-state/01-state-files.md`.
+  Status: **in progress**. Verify the prototype's bounded temporary-name
+  exhaustion and recovery without overwriting existing files.
+- Scope: use a disposable child process to occupy more candidate names than the
+  documented implementation limit; confirm an explicit bounded error, intact
+  committed state and colliding files, and a successful later write when the
+  last candidate in its next retry window is made available. Do not change
+  normal mapped-drive behavior or real user files.
+- Planned baseline and final regression:
+  `timeout --kill-after=5s 180s bash scripts/test-focused.sh --test shared_state
+  --test session --test mappings --test environment --test invocation`.
+  Run the added subprocess test with the same bounded runner. If existing code
+  already satisfies it, record that rather than inventing a red result or
+  changing working implementation. Run formatter, build, Clippy and
+  `git diff --check`.
+- Baseline: the planned bounded five-suite command passed: shared_state 18/18,
+  session 21 passed and 1 ignored, mappings 12/12, environment 25/25, and
+  invocation 23/23.
+- Added `temporary_name_exhaustion_preserves_state_and_recovers_at_the_last_retry`
+  in `tests/shared_state.rs`. A separate process stages 1024 colliding names,
+  checks the reported bounded exhaustion and unchanged committed value, makes
+  one test-owned name available at the end of the reported next retry window,
+  and verifies a subsequent write succeeds without changing the other staged
+  files. The process is bounded by the existing test helper and runner.
+- `timeout --kill-after=5s 180s bash scripts/test-focused.sh --test
+  shared_state` passed 19/19 on the existing implementation: no behavioral
+  failure was found and no product code or artificial red result was added.
+  After formatting and test refactoring, the planned bounded five-suite command
+  passed: shared_state 19/19, session 21 passed and 1 ignored, mappings 12/12,
+  environment 25/25, and invocation 23/23.
+- `rustfmt --edition 2021 --check tests/shared_state.rs`, `git diff --check`,
+  and `timeout --kill-after=5s 120s cargo build --offline --locked` passed.
+  `timeout --kill-after=5s 180s cargo clippy --offline --locked --all-targets`
+  passed with the existing `src/module_file.rs:54`
+  `chunks_exact_to_as_chunks` warning.
+- Status: **bounded exhaustion and recovery verified on Linux; the overall
+  shared-state step remains in progress**. The test uses the count reported by
+  the error to test the retry boundary; it does not independently assert that
+  the numeric limit is 128. Other Unix systems, macOS, Windows and cross-user
+  behavior were not tested. Session integration, no-home fallback, persistent
+  links, legacy migration and path/lock replacement concerns remain open.
+- Next action: address the remaining lock/directory replacement concerns with
+  focused, bounded tests before session integration. Keep locks scoped to state
+  transactions, not mapped-drive use.
+
+### Resumption: interruption during a state-file write
+
+- Selected specification: `specifications/04-shared-state/01-state-files.md`.
+  Status: **in progress**. Verify the previously untested case where a writer
+  actually terminates while writing its temporary file, not just while holding
+  the lock before writing.
+- Scope: on Linux run an isolated child with a small file-size limit and a
+  larger state payload, terminate it via the OS file-size signal, and check
+  that the partially written temporary file exists, the previously committed
+  value remains readable, and another process can write after the lock is
+  released. Do not modify real user state or mapped-drive behavior.
+- Planned baseline and final regression:
+  `timeout --kill-after=5s 180s bash scripts/test-focused.sh --test shared_state
+  --test session --test mappings --test environment --test invocation`.
+  Add a bounded subprocess test and run it through the same runner. If existing
+  behavior already passes, record that fact rather than manufacturing a red
+  result or changing working code. Run formatter, build, Clippy and
+  `git diff --check` as applicable.
+- Next action: record the bounded baseline, then add the isolated test. The
+  128-attempt exhaustion boundary remains a separate future check.
+- Baseline: the planned bounded five-suite command passed: shared_state 17/17,
+  session 21 passed and 1 ignored, mappings 12/12, environment 25/25, and
+  invocation 23/23.
+- Added `interrupted_temporary_write_preserves_committed_state_and_releases_lock`
+  in `tests/shared_state.rs`. A separate Linux test process receives a 4096-byte
+  file-size limit, disables core dumps, and attempts a 65536-byte write. The
+  test verifies termination by `SIGXFSZ`, an actual 4096-byte partial temporary
+  file, preservation of the old committed value, a successful update from
+  another process, and preservation of the partial file.
+- `timeout --kill-after=5s 180s bash scripts/test-focused.sh --test
+  shared_state` passed 18/18 on the existing implementation: there was no
+  behavioral failure to fix, so no product code was changed and no red result
+  is claimed. After formatting, the planned bounded five-suite command passed:
+  shared_state 18/18, session 21 passed and 1 ignored, mappings 12/12,
+  environment 25/25, and invocation 23/23.
+- `rustfmt --edition 2021 --check tests/shared_state.rs`, `git diff --check`,
+  and `timeout --kill-after=5s 120s cargo build --offline --locked` passed.
+  `timeout --kill-after=5s 180s cargo clippy --offline --locked --all-targets`
+  passed with the existing `src/module_file.rs:54`
+  `chunks_exact_to_as_chunks` warning.
+- Status: **mid-write interruption verified on Linux; the overall shared-state
+  step remains in progress**. This tests a fatal size-limit signal before
+  rename, not interruption during rename, power loss, other filesystems or
+  platforms. The 128-attempt exhaustion boundary, cross-user access, session
+  integration, no-home fallback, persistent links, legacy migration and
+  remaining path/permission races are still open.
+- Next action: verify the bounded temporary-name exhaustion behavior and
+  resolve remaining lock/directory replacement concerns before integrating
+  shared state into sessions. Do not lock mapped-drive use against `SUBST`
+  changes.
+
+### Resumption: lock-file identity
+
+- Selected specification: `specifications/04-shared-state/01-state-files.md`.
+  Status: **in progress**. Inspection exposed a safety prerequisite before
+  further recovery tests: `open_lock` accepts a hard-linked lock and changes
+  permissions by pathname, potentially changing another file's mode.
+- Scope: reject a lock file with multiple hard links and avoid changing
+  permissions through a path after opening the lock. Preserve normal locking
+  and existing file permissions; do not extend locks to mapped-drive use.
+- Planned checks: baseline and final regression:
+  `timeout --kill-after=5s 180s bash scripts/test-focused.sh --test shared_state
+  --test session --test mappings --test environment --test invocation`.
+  Add a disposable-directory regression that links the lock to a separate file,
+  verifies an error and unchanged contents/mode, and show it fails before the
+  fix. Run the focused suite, formatting checks, host build, Clippy and
+  `git diff --check`.
+- Next action: record the bounded baseline and add the focused red test. The
+  previously planned actual mid-write interruption and 128-attempt boundary
+  tests remain open after this one safety increment.
+- Baseline: the planned bounded five-suite command passed: shared_state 15/15,
+  session 21 passed and 1 ignored, mappings 12/12, environment 25/25, and
+  invocation 23/23.
+- Red: `timeout --kill-after=5s 180s bash scripts/test-focused.sh --test
+  shared_state` ran 16 tests: 15 passed and the new test failed because opening
+  the hard-linked lock changed the other test file from mode 0700 to 0600.
+  The files were confined to the test's disposable directory.
+- First implementation attempt: reject a lock whose opened file has anything
+  other than one hard link, using the Unix platform metadata helper; apply
+  permissions through the already-open file rather than resolving its pathname
+  again. The isolated regression checks the other link's contents and mode
+  stay unchanged, and rejects both reads and writes. A second test verifies
+  a normal single-link lock is still restricted to mode 0600 and usable.
+- Green: `timeout --kill-after=5s 180s bash scripts/test-focused.sh --test
+  shared_state` passed 16/16 after the fix. After formatting, the planned
+  bounded five-suite command passed: shared_state 17/17, session 21 passed
+  and 1 ignored, mappings 12/12, environment 25/25, and invocation 23/23.
+- `rustfmt --edition 2021 --check src/shared_state.rs tests/shared_state.rs`,
+  `git diff --check`, and `timeout --kill-after=5s 120s cargo build --offline
+  --locked` passed. `timeout --kill-after=5s 180s cargo clippy --offline
+  --locked --all-targets` passed with the existing
+  `src/module_file.rs:54` `chunks_exact_to_as_chunks` warning.
+- Status: **this lock-file increment is verified on Linux; the overall
+  shared-state step remains in progress**. This does not establish safety if
+  another process replaces the lock or a parent directory after validation;
+  other path-based checks remain. Tests did not exercise cross-user access,
+  Windows, macOS, or other Unix hosts.
+- Next action: continue the existing shared-state step in a fresh session:
+  exercise actual interruption during a temporary-file write and the bounded
+  128-attempt exhaustion behavior, then resolve remaining directory/lock
+  replacement concerns before session integration. Keep locks scoped to state
+  transactions, not operations using `SUBST` drives.
+
+### Resumption: interrupted state writes
+
+- Selected specification: `specifications/04-shared-state/01-state-files.md`.
+  Status: **in progress**. This iteration covers recovery from an existing
+  temporary-file name after PID reuse, plus independent-process concurrency
+  and interrupted-update checks. It does not implement `SUBST` or change the
+  behavior of file operations on a mapped drive.
+- User clarification: do not hold the state lock throughout a copy merely to
+  prevent another session from removing or changing a `SUBST` mapping. Keep
+  shared state consistent; exact results for an ongoing copy need Windows
+  reference evidence and remain unspecified.
+- Planned baseline and final regression:
+  `timeout --kill-after=5s 180s bash scripts/test-focused.sh --test shared_state
+  --test session --test mappings --test environment --test invocation`.
+  Add a subprocess regression that reproduces a stale temporary-name collision,
+  plus bounded tests for distinct writers and a killed lock holder; demonstrate
+  the collision failing before changing implementation. Then run the focused
+  suite, formatter check, host build, Clippy and `git diff --check`.
+- Next action: record the baseline, document the user's clarification and
+  add the red regression. Preserve all prior evidence below.
+- Baseline: the planned bounded five-suite command passed: shared_state 11/11,
+  session 21 passed and 1 ignored, mappings 12/12, environment 25/25, and
+  invocation 23/23.
+- Red: `timeout --kill-after=5s 180s bash scripts/test-focused.sh --test
+  shared_state` ran 15 tests, 14 passed and the stale-name regression failed
+  as intended with `File exists (os error 17)`. Independent writer and
+  killed-lock-holder tests already passed before the fix. An earlier test run
+  accidentally nested the four new test functions and ran only the original
+  11; this registration error was corrected before the red run.
+- First implementation attempt: `create_temporary_file` retries up to 128
+  exclusively created names on `AlreadyExists`, reports exhaustion or other
+  I/O errors, and does not remove colliding files. A fresh subprocess with
+  three colliding names now writes successfully and verifies those files remain.
+- Green: `timeout --kill-after=5s 180s bash scripts/test-focused.sh --test
+  shared_state` passed 15/15. After formatting, the planned bounded five-suite
+  command passed: shared_state 15/15, session 21 passed and 1 ignored,
+  mappings 12/12, environment 25/25, and invocation 23/23.
+- `rustfmt --edition 2021 --check src/shared_state.rs tests/shared_state.rs`,
+  `git diff --check`, and `timeout --kill-after=5s 120s cargo build --offline
+  --locked` passed. `timeout --kill-after=5s 180s cargo clippy --offline
+  --locked --all-targets` passed with the existing
+  `src/module_file.rs:54` `chunks_exact_to_as_chunks` warning.
+- Verified on Linux: four separate processes made 20 total locked updates
+  without loss; killing a child while its update closure held the lock left
+  the old value readable and allowed another process to write. The kill occurs
+  **before** temporary-file creation: interruption during file writing or
+  rename is not yet tested. Stale-name collisions are simulated, not created
+  by an actual PID reuse. The 128-attempt exhaustion boundary is not tested.
+- Status: **this recovery increment is verified on Linux; the overall
+  shared-state step remains in progress**. Windows/macOS and cross-user behavior
+  were not tested. Session integration, no-home fallback, persistent links,
+  legacy migration, and existing path/permission race concerns remain open.
+- Next action: continue the existing shared-state step with a bounded test for
+  interruption during a real temporary-file write and the exhaustion boundary,
+  then assess the remaining path/permission races before session integration.
+  Keep the lock limited to state-file transactions, not mapped-drive use.
+
+### Resumption: safe boot isolation
+
+- The previous "done on Linux" claim below was incorrect: `clear_boot_state`
+  deletes every non-lock file in the host directory, including unrelated or
+  unknown-version files. The test only checks that an old value disappears.
+  The shared-state boundary is not yet integrated into sessions, persistent
+  link state and the no-home fallback are missing, and killed-writer and
+  cross-user acceptance have not been verified.
+- This iteration addresses only safe boot isolation within
+  `specifications/04-shared-state/01-state-files.md`: use separate per-boot
+  directories and never delete old or unrelated entries on boot change;
+  reserve internal lock and temporary names so callers cannot replace the lock.
+  Leave old directories intact, including old-format files and unknown entries.
+- Planned checks: baseline
+  `timeout --kill-after=5s 180s bash scripts/test-focused.sh --test shared_state
+  --test session --test mappings --test environment --test invocation`;
+  add focused rollover preservation, unknown-version protection and reserved
+  name tests and demonstrate a behavioral failure before implementation.
+  Repeat the same bounded suite after the fix, plus formatting, Clippy, host
+  build and `git diff --check`.
+- Next action: run and record the baseline, then add the failing tests.
+- Resumption baseline: the planned bounded five-suite command passed:
+  shared_state 4/4, session 21 passed and 1 ignored, mappings 12/12,
+  environment 25/25, invocation 23/23.
+- Red: `timeout --kill-after=5s 180s bash scripts/test-focused.sh --test
+  shared_state` ran 10 tests; five failed as intended: old and unrelated
+  files were deleted, the lock and a dangling symlink could be replaced,
+  unsafe boot IDs were accepted and the legacy layout was not reported.
+  Five others passed, including explicit unknown-format preservation.
+- An additional bounded run with 11 tests also exposed concurrent startup
+  failing with `File exists`; the other five red failures remained.
+- First implementation attempt: use `boot-<boot-id>` directories without
+  deleting old files; reject legacy or unrecognized direct host entries;
+  reserve internal names; reject unsafe boot IDs and dangling target symlinks;
+  tolerate another session winning directory creation. Existing old-layout
+  data is preserved, but blocks access until explicitly migrated; there is
+  no automatic migration or cleanup.
+- Green: `timeout --kill-after=5s 180s bash scripts/test-focused.sh --test
+  shared_state` passed 11/11. After formatting,
+  `timeout --kill-after=5s 180s bash scripts/test-focused.sh --test
+  shared_state --test session --test mappings --test environment --test
+  invocation` passed: shared_state 11/11, session 21 passed and 1 ignored,
+  mappings 12/12, environment 25/25, invocation 23/23.
+- `rustfmt --edition 2021 --check src/shared_state.rs tests/shared_state.rs`,
+  `git diff --check`, and `timeout --kill-after=5s 120s cargo build --offline
+  --locked` passed. `timeout --kill-after=5s 180s cargo clippy --offline
+  --locked --all-targets` passed with the existing
+  `src/module_file.rs:54` `chunks_exact_to_as_chunks` warning.
+- Resumption status: **boot-isolation increment verified on Linux; the
+  overall shared-state step remains in progress**. Previous-boot directories
+  accumulate. Concurrent tests use threads, not distinct processes; killed
+  writer recovery, cross-user access, actual session integration, no-home
+  fallback and persistent link metadata are not verified or implemented.
+  Windows, macOS and other Unix hosts were not tested.
+- Next action: continue the shared-state step in a fresh session. Before
+  integrating it, address remaining path/lock safety: directory and file
+  checks followed by path-based operations can race with replacement,
+  `open_lock` changes permissions by pathname, and temporary-file collision
+  recovery after an interrupted process is untested. Add bounded,
+  disposable-process regressions, including killed writers and two processes;
+  preserve unknown and legacy data and avoid changing unrelated home files.
+
+- Scope: add the host boot identity and per-user state-directory primitives,
+  exclusive locks, atomic file replacement and unknown-format rejection.
+  Keep boot-scoped state separate from persistent link metadata; do not implement
+  `SUBST` or attribute commands in this step.
+- Planned checks: add focused Rust unit/integration tests for directory
+  ownership, boot identity, concurrent writes, interrupted writes and
+  unknown formats. Run the bounded existing session/mappings/environment
+  suites before and after; run the host build and `git diff --check`.
+- Baseline:
+  `timeout --kill-after=5s 180s bash scripts/test-focused.sh --test session
+  --test mappings --test environment --test invocation` passed:
+  environment 25/25, invocation 23/23, mappings 12/12, session 21 passed and
+  1 ignored.
+- Red: `bash scripts/test-focused.sh --test shared_state` failed at compile
+  time because `bat::shared_state::StateStore` did not exist. After the first
+  implementation, compile/fix checks found two local API issues and then
+  passed the four shared-state tests.
+- Implementation:
+  added `src/shared_state.rs` with private `~/.bat/run/<host>` directories,
+  `BAT1` format headers, `flock` locking, atomic create-and-rename writes,
+  read-modify-write updates, boot reset, unknown-format rejection and
+  symlink/ownership/mode checks. Added `open_current` host/boot discovery in
+  `src/platform.rs` for Linux. `SUBST`, attributes and persistent link
+  metadata remain outside this step.
+- Green:
+  `bash scripts/test-focused.sh --test shared_state` passed 4/4.
+  `bash scripts/test-focused.sh --test shared_state --test session --test
+  mappings --test environment --test invocation` passed: environment 25/25,
+  invocation 23/23, mappings 12/12, session 21 passed and 1 ignored,
+  shared_state 3/3 at that point (the recorded 4/4 was incorrect; the fourth
+  shared-state test was added and run separately afterwards).
+- `timeout --kill-after=5s 120s cargo build --offline --locked` passed.
+- `timeout --kill-after=5s 180s cargo clippy --offline --locked --all-targets`
+  passed with the existing `src/module_file.rs:54`
+  `chunks_exact_to_as_chunks` warning.
+- `git diff --check` passed.
+- Platform/dependency limitations: Linux host/boot discovery is implemented
+  and tested; other Unix boot identity is explicitly unsupported until a
+  platform-specific implementation is available. Native Windows and macOS
+  are untested. No external network or emulator was used.
+- Historical final status: **done on Linux** (incorrect; superseded by the
+  resumption status above).
+- Historical next action (superseded): add the first command/flag consumer only through the
+  command-flag workflow, beginning with an eligible DOS 6.22 item whose
+  prerequisites are complete; or resume persistent link metadata if selected
+  by the shared-state specification. Do not start commands while their
+  detailed workflow prerequisites are unfinished.
+- Historical next action: run the bounded baseline suites, inspect the
+  platform helpers, and add the focused red test before implementation
+  (superseded by the resumption next action above).
+
 ## Current step
+
+Preserve the last command's error level and distinguish it from command success,
+following observed Wine 10.0 behavior.
+Status: **done on Linux**.
+
+- Scope: expose `%ERRORLEVEL%` (including substring expansion), preserve it
+  across commands such as `ECHO` and `SET`, and use command success separately
+  for `&&`/`||` and session exit status. Leave `IF`, delayed expansion,
+  other dynamic variables, and failed-redirection status out of scope.
+- Approach: make `Session::status` private with accessors that update the
+  dynamic variable; track command success separately; reset success at each
+  command and set both values on failure. Start each pipeline component with
+  status 0, and match Wine's `CD` success behavior.
+- Planned checks: `bash scripts/test-focused.sh --test session --test
+  reference --test invocation --test terminal --test expansion --test
+  environment`; add a Wine 10.0 `errorlevel.bat` reference and session tests
+  for command statuses, expansion timing, session exit status, and pipelines.
+  Demonstrate the new cases failing before the fix, then run Clippy, host
+  build, and `git diff --check`.
+- Baseline: the six focused suites passed (session 17 passed plus 1 ignored,
+  reference 5, invocation 23, terminal 12, expansion 8, and environment 25).
+- Red: the Wine 10.0 reference and two ERRORLEVEL/operator session tests fail
+  because the variable is not dynamic; the pipeline regression reports 7
+  instead of 0 after a preceding exit-7 command. Wine records the eleven lines
+  in `tests/reference/errorlevel.out`, including expansion before each whole
+  command line and `%ERRORLEVEL:~0,1%`. A `||` fallback leaves error level 1;
+  substring expansion immediately after status 9009 yields 9.
+- Implementation: `Session::status` is private and its setter updates dynamic
+  `%ERRORLEVEL%`; command success is tracked separately for operators. `ECHO`
+  and `SET` preserve the error level, `CD` resets it to 0, `||` fallbacks set
+  it to 1, and pipeline parts begin at 0. Added the Wine fixture and session
+  regressions; updated the child-input test for preserved exit status.
+- Green: `bash scripts/test-focused.sh --test session --test reference --test
+  invocation --test terminal --test expansion --test environment` passed
+  (session 21 passed plus 1 ignored, reference 6, invocation 23, terminal 12,
+  expansion 8, environment 25). The offline locked host build passed.
+- Clippy without `-D warnings` passed with the existing
+  `src/module_file.rs:54` `chunks_exact_to_as_chunks` warning; strict Clippy
+  stops on that same unrelated warning. `git diff --check` passed.
+- `rustfmt --check` reports existing formatting differences in the touched
+  source/tests and shared test helper. The new lines it flagged were formatted;
+  no broad formatting sweep was applied.
+- Risks and limitations: pipeline process exit statuses remain 8-bit on this
+  platform, so a 9009 status crossing a pipe can arrive as 49. Windows was not
+  tested; failed-redirection status remains out of scope.
+
+## Previous step: parse a group after echo suppression
+
+Parse a group after echo suppression (`@(...)`), as observed with Wine 10.0.
+Status: **done on Linux**.
+
+- Scope: recognize `@(`, spaced and repeated `@` prefixes, nested and
+  multiline groups, and groups combined with operators, pipes and redirections.
+  Preserve `@` in ordinary commands and remarks; do not add batch-line echo,
+  IF, or `%ERRORLEVEL%` behavior.
+- Approach: share `without_echo_suppression` between parsing and execution,
+  and let the parser skip the prefix only when it introduces a group.
+- Planned checks: `bash scripts/test-focused.sh --test command_line --test
+  reference --test session --test invocation`; add parser tree/error/depth
+  cases and a Wine 10.0 `groups.bat` reference. Then run Clippy, host build,
+  and `git diff --check`.
+- Baseline: the focused command-line, reference, session and invocation tests
+  passed (13, 4, 17 passed plus 1 ignored, and 23 respectively).
+- Red: the new parser checks failed for `@(` recognition, incomplete and
+  over-depth groups; the new reference case failed to execute its groups.
+  Wine 10.0 produced the nine lines recorded in `tests/reference/groups.out`.
+- Implementation: moved `without_echo_suppression` to `command_line` for both
+  parsing and execution. `Parser::unit` skips the prefixes only when the
+  resulting command begins with `(`; ordinary `@` commands and remarks remain
+  intact. Documented the group syntax and removed the obsolete `@(` limitation.
+- Green: `bash scripts/test-focused.sh --test command_line --test reference
+  --test session --test invocation` passed (14 parser, 5 reference, 17 session
+  with 1 ignored, and 23 invocation tests).
+- `timeout --kill-after=5s 120s cargo build --offline --locked` and
+  `git diff --check` passed. Strict Clippy stops at the existing
+  `src/module_file.rs:54` `chunks_exact_to_as_chunks` warning.
+- Risks and limitations: a group's `@` is not retained in the current tree,
+  which matters if batch-line echo is later implemented. Windows is not
+  verified.
+
+## Previous step: `-c` and `-k` in Bat's interpreter
+
+Run `-c` and `-k` command text in Bat's own interpreter,
+`specifications/03-launcher-and-processes/03-processes-and-streams.md`.
+Status: **done on Linux**.
+
+- Scope: dispatch top-level `-c` and `-k` through the prompt interpreter in the
+  same process. Cover command argument composition, multiline input, incomplete
+  input, exit status, signals, terminal behavior, help, and specification text.
+  Leave nested `cmd`, batch files, autorun, path translation, and `/bin/sh`
+  fallback behavior out of scope.
+- Approach: one command argument is literal text; quote appended arguments
+  containing whitespace or metacharacters, reject quotes and line breaks that
+  cannot be represented safely, and do not request continuation input for
+  incomplete command text. For `-k`, continue with standard input unless the
+  session ends.
+- Planned checks: `bash scripts/test-focused.sh --test invocation --test
+  terminal --test session --test environment --test dos_directory --test
+  reference`; add regressions for interpreter builtins/expansion/operators,
+  `-k` state and exit behavior, status truncation, invalid/incomplete text,
+  quoted extra arguments, and PTY prompt/signal/terminal behavior. Then run
+  focused tests, Clippy, host build, `scripts/test-pwsh-terminal.py`, and
+  `git diff --check`.
+- Behavioral compatibility note: callers relying on shell syntax in
+  `bat -c`/`bat -k` will now use Bat syntax; document this change explicitly.
+- Implementation: `interpreter::run` composes `-c`/`-k` arguments and sends the
+  resulting bytes through `repl::run` and `read_and_run` in one `Session`.
+  `-c` stops after that command text; `-k` continues with standard input unless
+  the session ended. Interactive Ctrl+C protection is installed only for that
+  continuation. The old shell wrapper is removed; direct programs and the
+  executable-text `/bin/sh` fallback remain separate.
+- Argument composition: the first command argument is literal command text;
+  later arguments are appended with spaces and quoted when empty or containing
+  whitespace/metacharacters. A double quote, CR or LF in a later argument is
+  rejected. Multiline command text runs line-by-line; incomplete text at its
+  end fails rather than prompting for continuation.
+- Pre-fix red check: temporarily restored the original `HEAD` shell route.
+  `bash scripts/test-focused.sh --test invocation` failed 8 of 23 tests,
+  including Bat expansion/operators, `-k` state, invalid quoting and incomplete
+  text; 15 passed. `bash scripts/test-focused.sh --test terminal` failed the
+  two new `-k` prompt tests (the old route showed `$` instead of `PROMPT> `);
+  the other 10 passed. The original route was then removed again.
+- Green: `bash scripts/test-focused.sh --test invocation --test terminal
+  --test session --test environment --test dos_directory --test reference`
+  passed (invocation 23, terminal 12, session 17 passed and 1 ignored,
+  environment 25, DOS directory 10, reference 4).
+- `timeout --kill-after=5s 120s cargo build --offline --locked`,
+  `timeout --kill-after=5s 200s python3 scripts/test-pwsh-terminal.py` (all
+  four scenarios), and `git diff --check` passed. Strict Clippy stops at the
+  existing `src/module_file.rs:54` `chunks_exact_to_as_chunks` warning.
+- Compatibility: callers depending on shell syntax in `bat -c`/`bat -k` must
+  now invoke `sh -c` explicitly. Linux only; Windows, WSL, macOS and ARM remain
+  untested.
+
+## Previous step: requested signal status
+
+Preserve the requested signal status when a child handles the signal and exits
+normally, `specifications/03-launcher-and-processes/03-processes-and-streams.md`.
+Status: **done on Linux**.
+
+- Scope: use the signal status already retained by `platform::end_requested`
+  for direct programs and the temporary `-c`/`-k` shell routes; do not change
+  syntax or normal child exit statuses.
+- Planned checks: `bash scripts/test-focused.sh --test terminal --test session
+  --test invocation`; add bounded PTY cases for SIGHUP and SIGTERM with a ready
+  child that traps the signal and exits 0, covering direct, `-c`, and `-k`.
+  Verify ordinary exit and child-signal statuses remain unchanged; run
+  `git diff --check` and formatter/linter checks when applicable.
+- Baseline: `bash scripts/test-focused.sh --test terminal --test session
+  --test invocation` passed (invocation 19; session 17 passed and 1 ignored;
+  terminal 10).
+- Red: `bash scripts/test-focused.sh --test terminal
+  requested_signal_status_survives_a_child_handler` failed before the fix:
+  direct execution returned `0` after SIGHUP instead of `129`. The regression
+  then collected the same incorrect `0` for all three routes after SIGHUP and
+  SIGTERM, instead of `129` and `143` respectively.
+- Implementation: `shell::run` now applies `platform::end_requested()` once
+  after dispatching direct programs and the temporary shell routes. Without a
+  recorded request, the original result, including errors and child statuses,
+  is returned unchanged.
+- Green: `bash scripts/test-focused.sh --test terminal
+  requested_signal_status_survives_a_child_handler` passed (1 test); the full
+  `bash scripts/test-focused.sh --test terminal --test session --test
+  invocation` passed (invocation 19; session 17 passed and 1 ignored; terminal
+  11). Existing checks in that run retain normal exit and child-signal statuses.
+- `git diff --check` passed. `cargo fmt --all -- --check` remains blocked by
+  formatting differences across the repository; targeted review found no
+  formatter differences in the newly added code. `cargo clippy --offline
+  --locked --all-targets -- -D warnings` stops at the existing
+  `src/module_file.rs:54` `chunks_exact_to_as_chunks` warning.
+- Linux only; Windows, WSL, macOS and ARM remain untested. Next action: select
+  the next ready small specification step in a fresh iteration and retain these
+  platform checks as pending.
+
+## Previous step: redirected-stdin terminal restoration
+
+Restore terminal settings when command stdin is redirected,
+`specifications/03-launcher-and-processes/03-processes-and-streams.md`.
+Status: **done on Linux for redirected stdin with a controlling terminal**.
+
+- Scope: keep a private descriptor for the controlling terminal in the parent
+  terminal guard, so restoration still works when standard input is redirected.
+  Preserve foreground and pipeline-copy checks; do not change command syntax or
+  the temporary `-c`/`-k` routes.
+- Planned checks: `bash scripts/test-focused.sh --test terminal --test session
+  --test invocation`; add PTY regressions for a redirected command followed by
+  a waiting command and for a direct program with redirected `bat` stdin that
+  is terminated by a signal. Check descriptor privacy, no-terminal behavior,
+  and normal terminal restoration; run `git diff --check`.
+- Baseline: `bash scripts/test-focused.sh --test terminal --test session
+  --test invocation` passed (invocation 19, session 17 passed and 1 ignored,
+  terminal 8).
+- Implementation: `TerminalGuard` opens `/dev/tty` outside pipeline copies,
+  moves it with `keep_private`, and uses the private descriptor for foreground
+  checks, process-group restoration and `termios` restoration. An unavailable
+  controlling terminal/private descriptor remains a safe no-op; the existing
+  helper uses `F_DUPFD_CLOEXEC` and descriptors starting at 10.
+- Red: with the old stdin-only guard temporarily restored,
+  `bash scripts/test-focused.sh --test terminal` failed the two new tests as
+  expected (exit 101): after a redirected command or killed direct program the
+  terminal remained raw/no-echo (`0 4 191 35376 …`) instead of its original
+  settings (`1280 5 191 35387 …`); the other 8 terminal tests passed.
+- Green: after the fix, `bash scripts/test-focused.sh --test terminal --test
+  session --test invocation` passed (invocation 19, session 17 passed and 1
+  ignored, terminal 10). `git diff --check` passed.
+- Formatter: `cargo fmt --all -- --check` reports existing formatting
+  differences across the repository. Targeted review found no remaining
+  formatter differences in the new guard or redirected-input regression;
+  unrelated existing formatting was not changed.
+- Linux only. Windows, WSL, macOS and ARM remain untested. When `/dev/tty` is
+  unavailable, there is no controlling terminal to restore. The next iteration
+  should select the next ready small specification step and retain these
+  platform checks as pending.
+
+## Previous step: pipeline terminal restoration
+
+Restore terminal settings after each completed pipeline before the next command,
+`specifications/03-launcher-and-processes/03-processes-and-streams.md`.
+Status: **done for a pipeline followed by a command on Linux**.
+
+- Scope: keep a terminal guard in the parent around the complete pipeline,
+  restoring settings before a following command on the same line. Do not change
+  command syntax, flags or the temporary `-c`/`-k` routes.
+- Planned checks: `bash scripts/test-focused.sh --test terminal --test session
+  --test invocation`; add an interactive PTY regression in `tests/terminal.rs`
+  that changes terminal settings in a pipeline and then starts a waiting
+  command on the same line; check that the waiting command sees restored
+  settings and that the terminal is restored after the prompt exits.
+- Implementation: `pipeline::run` captures terminal settings in the parent
+  before starting pipeline parts and restores them after all parts are waited
+  for. The regression observes the restored settings while the following
+  command is waiting; the outer command-line guard still restores the terminal
+  when the prompt returns.
+- Baseline: `bash scripts/test-focused.sh --test terminal --test session
+  --test invocation` passed (43 passed, 1 ignored).
+- Red: `bash scripts/test-focused.sh --test terminal
+  pipeline_restores_terminal_before_following_command` failed at the intended
+  assertion: during the waiting command settings were `0 4 191 35376 …` rather
+  than the original `1280 5 191 35387 …`.
+- Verification: the focused regression passed (1 test), then
+  `bash scripts/test-focused.sh --test terminal --test session --test
+  invocation` passed (44 passed, 1 ignored). `git diff --check` and
+  `timeout --kill-after=5s 120s cargo build --offline --locked` passed.
+  `timeout --kill-after=5s 200s python3 scripts/test-pwsh-terminal.py` passed
+  all four scenarios: direct `pwsh`, `bat pwsh`, `bat > bash > pwsh`, and
+  `stty raw; bat pwsh`.
+- Checks with existing repository blockers: `timeout --kill-after=5s 60s cargo
+  fmt --all -- --check` reports formatting differences throughout untouched
+  files; no broad formatting was applied. `timeout --kill-after=5s 120s cargo
+  clippy --offline --locked --all-targets -- -D warnings` stops at the existing
+  `src/module_file.rs:54` `chunks_exact_to_as_chunks` warning.
+- Linux only; Windows, WSL, macOS and ARM are untested. This step does not
+  change the `TerminalGuard` behavior for redirected stdin.
+- Next action: in a fresh iteration, select the next ready small step from the
+  specifications and progress history; retain platform verification as pending.
+
+## Earlier step
 
 Run executable native text without a shebang consistently from the prompt,
 `specifications/03-launcher-and-processes/03-processes-and-streams.md` and
@@ -1001,10 +2177,10 @@ Prompt limitations (`-c` and `-k` still use `sh`):
   cannot be made current. Network and device paths (`\\...`) are refused.
 - Trailing dots and spaces in names are not stripped, and only `NUL` is known
   as a device name.
-- `cmd` and `command` are not handled yet; no `%ERRORLEVEL%`, `SET /A`
-  or `SET /P`; `@(` is not handled.
+- `cmd` and `command` are not handled yet; no `SET /A` or `SET /P`.
 - Names differing only in case (`http_proxy`, `HTTP_PROXY`) share a lookup.
-- `ECHO` resets the status to 0, and output ends lines with LF; not verified.
+- `ECHO` and `SET` preserve the error level; `CD` resets it to 0. Output ends
+  lines with LF; not verified.
 - Redirected input shows no prompt or echo, unlike `cmd.exe`.
 - `PROMPT` codes `$D`, `$T`, `$V`, `$N` and `$H` are missing.
 - Exit statuses are truncated to 8 bits.
@@ -1026,9 +2202,8 @@ Expansion limitations:
 
 - `%~` with path modifiers (`%~dp0`, `%~$PATH:1`) is refused until virtual
   paths exist.
-- `!VAR!`, `FOR` variables and dynamic variables other than `%CD%`
-  (`%ERRORLEVEL%`, ...)
-  are not there yet.
+- `!VAR!`, `FOR` variables and dynamic variables other than `%CD%` and
+  `%ERRORLEVEL%` are not there yet.
 - Substrings count Unicode characters; `cmd.exe` counts UTF-16 units, which
   differs outside the Basic Multilingual Plane.
 
@@ -1040,7 +2215,6 @@ Parser behavior not verified against a real `cmd.exe`:
 
 Parser limitations:
 
-- A group after `@` (`@(...)`) is not recognized yet.
 - A `^` newline between a closing `)` and the next operator is refused.
 - Groups nest at most 64 deep (our own limit, against stack exhaustion).
 

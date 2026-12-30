@@ -6,7 +6,27 @@ Windows commands with historical ones. The
 [research policy](../05-compatibility-and-sources.md) requires
 version-specific documentation, tests and original summaries.
 
-Prioritize the MS-DOS 6.22 command subset indicated by the
+## Implementation order
+
+1. Establish the required interpreter, filesystem and other shared foundations.
+   Prioritize the full modern `cmd.exe` startup parameter inventory and
+   meaningful `bat` equivalents early, including modern options outside the
+   normal historical tiers; see [CLI](../07-command-interpreter-and-batch/01-cli-and-nested-cmd.md#early-startup-parameter-milestone).
+2. Optionally implement at most one external command as an end-to-end proof of
+   concept once its prerequisites are ready. `WHERE`, `DOSKEY` and `TREE`
+   are examples, not a choice. A working interpreter alone is not proof of
+   external `cmd.exe` file/module dispatch. Do not invent a selection or
+   make the optional proof a blocker for internal commands.
+3. Prioritize internal commands as fully as practical. Start with commonly used
+   `ECHO`, `CD`, `DIR`, `COPY` and `MOVE` when eligible; preserve dependencies
+   and historical tiers. Implement individual behaviors and flags, not a
+   misleading claim of completeness based on basic command dispatch.
+4. After the internal-command milestone, report remaining blocked items and ask
+   the user to decide whether external commands belong in separate projects
+   before expanding the external catalogue. This is an organization decision,
+   not an automatic change to the command-file and module contract.
+
+Within the active command scope, prioritize the MS-DOS 6.22 subset indicated by the
 [PCjs distribution and boot disk listings](https://www.pcjs.org/software/pcx86/sys/dos/microsoft/6.22/),
 plus its interpreter's internal commands. Within these commands, implement
 the arguments, flags and basic behaviors also present in MS-DOS 6.22 first,

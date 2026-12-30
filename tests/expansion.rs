@@ -1,6 +1,6 @@
 //! Percent expansion, the phase that precedes parsing.
 
-use bat::expansion::{expand, Arguments, Source, UnsupportedModifier};
+use bat::expansion::{expand, expand_delayed, Arguments, Source, UnsupportedModifier};
 use bat::variables::Variables;
 
 fn variables() -> Variables {
@@ -104,4 +104,42 @@ fn setting_an_empty_value_removes_a_variable() {
     let mut variables = variables();
     variables.set(b"V", b"");
     assert_eq!(variables.get(b"v"), None);
+}
+
+fn delayed(cases: &[(&str, &str)]) {
+    let variables = variables();
+    for (text, expected) in cases {
+        let expanded = expand_delayed(text.as_bytes(), &variables);
+        assert_eq!(String::from_utf8_lossy(&expanded), *expected, "{text:?}");
+    }
+}
+
+#[test]
+fn delayed_expansion_replaces_names_ignoring_case() {
+    delayed(&[
+        ("[!v!] [!V!] [!word!]", "[abcdef] [abcdef] [héllo]"),
+        ("!v!!v!", "abcdefabcdef"),
+        ("[!v!x!v!]", "[abcdefxabcdef]"),
+        ("!a b!", "spaced"),
+        // The inserted value is not expanded again.
+        ("[!self!]", "[%v%]"),
+    ]);
+}
+
+#[test]
+fn delayed_expansion_drops_what_it_cannot_expand() {
+    delayed(&[
+        ("[!nope!] [!!]", "[] []"),
+        ("[50!]", "[50]"),
+        ("[!v]", "[v]"),
+        ("[%v%]", "[%v%]"),
+    ]);
+}
+
+#[test]
+fn delayed_expansion_takes_substrings_and_replacements() {
+    delayed(&[
+        ("[!v:c=X!] [!v:~1,2!] [!v:~-2!] [!V:CD=x!]", "[abXdef] [bc] [ef] [abxef]"),
+        ("[!nope:a=b!]", "[]"),
+    ]);
 }

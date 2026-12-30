@@ -9,6 +9,9 @@ Parsed commands retain their input syntax before caret removal, excluding
 redirections and carriage returns. Execution still uses the existing
 caret-processed text; the retained syntax is not yet used for native argument
 translation.
+At a command start, one or more `@` prefixes followed by optional blanks and `(`
+introduce a group, just as `(` does without the prefixes. The prefixes are not
+part of the parsed group; `@` elsewhere remains command text.
 
 **Acceptance:** Documentation-based tests cover quoted metacharacters,
 empty and undefined variables, expansion inside blocks, delayed expansion,

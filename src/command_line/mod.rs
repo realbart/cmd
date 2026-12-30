@@ -9,6 +9,14 @@ mod words;
 
 use std::fmt;
 
+/// Removes batch echo-suppression prefixes from a command.
+pub fn without_echo_suppression(mut text: &[u8]) -> &[u8] {
+    while let [b'@' | b' ' | b'\t', rest @ ..] = text {
+        text = rest;
+    }
+    text
+}
+
 /// One parsed command line.
 #[derive(Debug)]
 pub enum Node {

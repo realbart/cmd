@@ -4,6 +4,7 @@
 //! never expanded again. A command line keeps what it cannot expand; a batch
 //! file drops it.
 
+mod delayed;
 mod parameters;
 mod substitution;
 
@@ -28,6 +29,11 @@ pub fn expand(
     source: Source,
 ) -> Result<Vec<u8>, UnsupportedModifier> {
     Expander { rest: line, output: Vec::with_capacity(line.len()), variables, source }.run()
+}
+
+/// Expands `!name!` in a command that is about to run.
+pub fn expand_delayed(text: &[u8], variables: &Variables) -> Vec<u8> {
+    delayed::expand(text, variables)
 }
 
 struct Expander<'a> {
@@ -77,7 +83,7 @@ impl Expander<'_> {
                 self.output.extend_from_slice(value);
                 self.rest = after;
             }
-            Some(value) => match substitution::apply(value, after) {
+            Some(value) => match substitution::apply(value, after, b'%') {
                 Some((result, rest)) => {
                     self.output.extend_from_slice(&result);
                     self.rest = rest;

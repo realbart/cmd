@@ -1,20 +1,25 @@
-//! Substrings (`%name:~start,length%`) and replacements (`%name:old=new%`).
+//! Substrings (`%name:~start,length%`) and replacements (`%name:old=new%`),
+//! which delayed expansion writes with `!` instead of `%`.
 
 use crate::text::{characters, fold};
 
-/// Applies the modifier that follows `%name:`. Returns the result and the text
-/// after the closing `%`, or `None` if this is not a complete modifier.
-pub(super) fn apply<'a>(value: &[u8], text: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])> {
+/// Applies the modifier that follows `name:`. Returns the result and the text
+/// after the closing `terminator`, or `None` if this is not a complete modifier.
+pub(super) fn apply<'a>(
+    value: &[u8],
+    text: &'a [u8],
+    terminator: u8,
+) -> Option<(Vec<u8>, &'a [u8])> {
     let position = |from: usize, wanted: u8| {
         let found = text[from..].iter().position(|&byte| byte == wanted)?;
         Some(from + found)
     };
     if let Some(range) = text.strip_prefix(b"~") {
-        let end = position(1, b'%')?;
+        let end = position(1, terminator)?;
         return Some((substring(value, &range[..end - 1]), &text[end + 1..]));
     }
     let equals = position(0, b'=')?;
-    let end = position(equals + 1, b'%')?;
+    let end = position(equals + 1, terminator)?;
     let result = replace(value, &text[..equals], &text[equals + 1..end])?;
     Some((result, &text[end + 1..]))
 }

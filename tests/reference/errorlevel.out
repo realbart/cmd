@@ -1,0 +1,12 @@
+initial=0
+first-digit=9
+after-missing=9009
+echo-preserves=9009
+set-preserves=9009
+expanded-before-line=9009
+still-expanded=9009
+success-gates-and
+and-ran
+failure-gates-or
+after-branch=1
+cd-resets=0

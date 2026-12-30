@@ -1,7 +1,7 @@
 //! The launcher: handles the options of `bat` and hands the rest to the interpreter.
 
 use bat::dos_directory;
-use bat::interpreter::{self, Context};
+use bat::interpreter::{self, Context, Settings};
 use bat::mappings::{MountTable, MOUNT_OPTION};
 use bat::platform;
 use std::ffi::OsString;
@@ -12,7 +12,7 @@ use std::process::ExitCode;
 const CANNOT_START: u8 = 127;
 
 const HELP: &str = "\
-Usage: bat [-m <DRIVE>=<DIRECTORY>]... [-c <COMMAND> | -k <COMMAND> | PROGRAM [ARGS]...]
+Usage: bat [-m <DRIVE>=<DIRECTORY>]... [-q] [--delayed-expansion[=on|off]] [-c <COMMAND> | -k <COMMAND> | PROGRAM [ARGS]...]
 
 Without a command, bat shows a prompt, or reads command lines from standard
 input when that is redirected. These lines are cmd.exe syntax: ECHO, SET, CD,
@@ -20,13 +20,16 @@ EXIT, the operators &, && and ||, command blocks, programs, redirections and
 pipes.
 
 Command forms:
-  -c <COMMAND> [ARGS]...   Run a command string and exit; ARGS become $1, $2, ...
-  -k <COMMAND> [ARGS]...   Run a command string, then stay in the shell
+  -c <COMMAND> [ARGS]...   Run command text in Bat's interpreter, then exit
+  -k <COMMAND> [ARGS]...   Run command text, then continue reading commands
   PROGRAM [ARGS]...        Run one program with exactly these arguments
 
-The command language of -c and -k is still that of `sh`.
-A shell receives the startup session environment, but can change it itself.
-A directly specified native program receives the startup session environment.
+The command language of -c and -k is Bat's, not `sh` syntax. COMMAND is literal
+command text; extra ARGS are appended, quoted when empty or containing
+whitespace or command metacharacters. A double quote in an extra ARGS value is
+rejected; line breaks in extra ARGS values are rejected as well.
+Use an explicit `sh -c` command when shell syntax is needed. A directly
+specified native program receives the startup session environment.
 Executable text without an interpreter uses /bin/sh as a fallback.
 
 bat needs its cmd.exe in the directory of its own program file or below it, and
@@ -37,6 +40,13 @@ Options:
                            one: -m c=/srv/data, -m 'w:\\work=~/work'. An empty
                            directory shows nothing there. Repeatable; comes
                            before the other arguments.
+  -q, --quiet              Start the session with echo off, as cmd /q does. For
+                           the prompt, -c and -k; not with PROGRAM. Comes
+                           before the command.
+  --delayed-expansion[=on|off]
+                           Expand !name!, !name:old=new! and !name:~start,length!
+                           when each command runs, as cmd /v:on does; off by
+                           default. Same rules as -q.
   -h, --help               Show this help
   -v, --version            Show version information
 
@@ -54,16 +64,28 @@ signal ended the command.
 fn main() -> ExitCode {
     let mut arguments = std::env::args_os().skip(1).peekable();
     let mut mounts = Vec::new();
-    while arguments.next_if(|argument| argument == MOUNT_OPTION).is_some() {
-        match arguments.next() {
-            Some(value) => mounts.push(value),
-            None => return cannot_start("-m needs a value, such as c=/srv/data"),
+    let mut settings = Settings::default();
+    loop {
+        if arguments.next_if(|argument| argument == MOUNT_OPTION).is_some() {
+            match arguments.next() {
+                Some(value) => mounts.push(value),
+                None => return cannot_start("-m needs a value, such as c=/srv/data"),
+            }
+            continue;
+        }
+        let Some(argument) = arguments.peek() else { break };
+        match settings.accept(argument) {
+            Ok(true) => {
+                arguments.next();
+            }
+            Ok(false) => break,
+            Err(error) => return cannot_start(&error),
         }
     }
     match arguments.peek().and_then(|first| first.to_str()) {
         Some("-h" | "--help") => print(HELP),
         Some("-v" | "--version") => print(concat!("bat ", env!("BAT_VERSION"), "\n")),
-        _ => interpret(&mounts, arguments.collect()),
+        _ => interpret(&mounts, settings, arguments.collect()),
     }
 }
 
@@ -82,7 +104,10 @@ fn output_error(error: io::Error) -> ExitCode {
     }
 }
 
-fn interpret(mount_options: &[OsString], arguments: Vec<OsString>) -> ExitCode {
+fn interpret(mount_options: &[OsString], settings: Settings, arguments: Vec<OsString>) -> ExitCode {
+    if let Err(error) = settings.check_command(&arguments) {
+        return cannot_start(&error);
+    }
     let mounts = match MountTable::load(mount_options) {
         Ok(table) => table,
         Err(error) => return cannot_start(&error),
@@ -102,7 +127,7 @@ fn interpret(mount_options: &[OsString], arguments: Vec<OsString>) -> ExitCode {
             return output_error(error);
         }
     }
-    let context = Context { arguments, interactive, dos_directory, mounts };
+    let context = Context { arguments, interactive, dos_directory, mounts, settings };
     match interpreter::run(&context) {
         // Exit statuses of processes fit in a byte on Unix.
         Ok(status) => ExitCode::from(status as u8),

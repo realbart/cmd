@@ -17,7 +17,7 @@ when using it as a reference. Some utilities depend on hardware, drivers,
 privileged system state or a specific filesystem and cannot safely be
 implemented by a generic host equivalent.
 
-The first implementation priority is commands present in MS-DOS 6.22,
+Within the active command scope, first prioritize commands present in MS-DOS 6.22,
 limited initially to their DOS 6.22 arguments, flags and corresponding basic
 behaviors. Next prioritize additional commands and flags present in Windows
 95, followed by the remaining modern Windows features. Default behavior
@@ -25,6 +25,13 @@ follows current Microsoft documentation when applicable; historical
 availability establishes priority, not modern semantics. Research historical
 items not documented for current Windows separately and use an explicit
 compatibility profile when their behavior conflicts with the modern default.
+
+The scope ordering is foundations, an optional single external proof of
+concept, then internal commands before the wider external catalogue. The user
+will decide later whether external commands should be separate projects. See
+[command priorities](08-command-catalogue-and-utilities/README.md); early
+modern CMD startup parameters and the optional proof of concept are exceptions
+to the historical tier order.
 
 Modern Windows CMD behavior is the default target. In a conflict with DOS or
 Windows 95, do not claim that both behaviors are identical: document the

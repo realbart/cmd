@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use crate::text::fold;
 
 /// Names are looked up without regard to case, as in cmd.exe.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Variables {
     /// Keyed by the folded name; holds the name as first defined, and the value.
     entries: BTreeMap<Vec<u8>, (Vec<u8>, Vec<u8>)>,
