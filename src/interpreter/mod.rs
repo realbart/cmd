@@ -21,6 +21,8 @@ use std::io;
 use std::path::PathBuf;
 
 const PATH_VARIABLE: &str = "PATH";
+const SHELL: &str = "sh";
+const SHELL_EXECUTABLE: &str = "/bin/sh";
 /// Runs one command and exits.
 pub const RUN_OPTION: &str = "-c";
 /// Runs one command and stays in the shell.

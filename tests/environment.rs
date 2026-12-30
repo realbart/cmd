@@ -510,6 +510,51 @@ fn programs_are_found_in_the_current_directory_and_then_path() {
 }
 
 #[test]
+fn executable_text_with_exe_extension_gets_session_environment_and_arguments() {
+    let root = scratch("executable-text");
+    let program = root.join("bin/text tool.exe");
+    fs::write(
+        &program,
+        b"printf '<%s>|<%s>|<%s>\\n' \"$1\" \"$2\" \"$BAT_PROBE\"\nexit 23\n",
+    )
+    .unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    let output = session(
+        &[],
+        &root,
+        Some("/usr/bin"),
+        "set BAT_PROBE=from-session\n\"bin\\text tool.exe\" \"a b\" \"$(touch sentinel)\"\n",
+    );
+    assert_eq!(output.status, 23, "{}", output.stderr);
+    assert_eq!(printed(&output), "<a b>|<$(touch sentinel)>|<from-session>\n");
+    assert!(!root.join("sentinel").exists());
+}
+
+#[test]
+fn executable_text_reads_child_input_before_the_prompt_resumes() {
+    let root = scratch("executable-text-input");
+    let program = root.join("bin/text-reader");
+    fs::write(&program, b"IFS= read -r line\nprintf 'input:%s\\n' \"$line\"\nexit 7\n").unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!("{}:/usr/bin", root.join("bin").display());
+    let output = session(&[], &root, Some(&path), "text-reader\npayload\necho later\n");
+    assert_eq!(output.status, 0, "{}", output.stderr);
+    assert_eq!(printed(&output), "input:payload\nlater\n");
+}
+
+#[test]
+fn executable_text_terminated_by_a_signal_reports_its_status() {
+    let root = scratch("executable-text-signal");
+    let program = root.join("bin/text-signal");
+    fs::write(&program, b"kill -TERM $$\n").unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!("{}:/usr/bin", root.join("bin").display());
+    let output = session(&[], &root, Some(&path), "text-signal\n");
+    assert_eq!(output.status, 128 + libc::SIGTERM, "{}", output.stderr);
+    assert!(output.stdout.is_empty(), "{:?}", output.stdout);
+}
+
+#[test]
 fn a_candidate_the_user_cannot_execute_does_not_hide_a_later_program() {
     let root = scratch("effective-access");
     let blocked = root.join("tool");

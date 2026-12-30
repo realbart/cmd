@@ -70,36 +70,74 @@ fn arguments_directory_and_environment_are_kept() {
 }
 
 #[test]
-fn command_forms_keep_the_callers_native_path() {
+fn shell_command_forms_preserve_native_path_entries() {
+    let dos = std::path::Path::new(env!("CARGO_BIN_EXE_bat")).with_file_name("dos");
     let inherited = OsString::from_vec(b"/invalid-\xff:/usr/bin::/bin".to_vec());
-    let cases: &[(&[&str], &[u8], &[u8])] = &[
-        (&["-c", "/usr/bin/printenv PATH"], b"", b"/invalid-\xff:/usr/bin::/bin\n"),
+    let native_path = [dos.as_os_str().as_encoded_bytes(), b":/invalid-\xff:/usr/bin::/bin\n"].concat();
+    let cases: &[(&[&str], &[u8], usize)] = &[
+        (&["-c", "/usr/bin/printenv PATH"], b"", 1),
         (
             &["-k", "/usr/bin/printenv PATH"],
             b"/usr/bin/printenv PATH\nexit\n",
-            b"/invalid-\xff:/usr/bin::/bin\n/invalid-\xff:/usr/bin::/bin\n",
+            2,
         ),
-        (&["/usr/bin/printenv", "PATH"], b"", b"/invalid-\xff:/usr/bin::/bin\n"),
     ];
-    for (arguments, input, expected) in cases {
+    for (arguments, input, repetitions) in cases {
         let mut command = bat(arguments);
         command.env("PATH", &inherited);
         let output = run_piped(command, input.to_vec());
         assert_eq!(output.status, 0, "{arguments:?}: {}", output.stderr);
-        assert_eq!(output.stdout, *expected, "{arguments:?}: {}", output.stderr);
+        assert_eq!(output.stdout, native_path.repeat(*repetitions), "{arguments:?}: {}", output.stderr);
     }
 
-    let dos = std::path::Path::new(env!("CARGO_BIN_EXE_bat")).with_file_name("dos");
     let inherited = format!("/usr/bin:{}", dos.display());
-    let mut command = bat(&["-c", "/usr/bin/printenv PATH"]);
-    command.env("PATH", &inherited);
-    let output = run_piped(command, Vec::new());
-    assert_eq!(output.status, 0, "{}", output.stderr);
-    assert_eq!(output.stdout, format!("{inherited}\n").as_bytes());
+    for option in ["-c", "-k"] {
+        let mut command = bat(&[option, "/usr/bin/printenv PATH"]);
+        command.env("PATH", &inherited);
+        let output = run_piped(command, b"exit\n".to_vec());
+        assert_eq!(output.status, 0, "{option}: {}", output.stderr);
+        assert_eq!(output.stdout, format!("{inherited}\n").as_bytes(), "{option}");
+
+        let mut command = bat(&[option, "/usr/bin/printenv PATH"]);
+        command.env("PATH", "");
+        let output = run_piped(command, b"exit\n".to_vec());
+        assert_eq!(output.status, 0, "{option}: {}", output.stderr);
+        assert_eq!(output.stdout, format!("{}:\n", dos.display()).as_bytes(), "{option}");
+    }
 }
 
 #[test]
-fn direct_program_inherits_the_native_environment_without_a_shell() {
+fn shell_run_receives_session_path_and_home() {
+    let dos = std::path::Path::new(env!("CARGO_BIN_EXE_bat")).with_file_name("dos");
+    let mut command = bat(&["-c", "/usr/bin/printenv PATH HOMEDRIVE HOMEPATH USERPROFILE"]);
+    command.env_remove("PATH").env("HOME", "/tmp").env("USERPROFILE", "inherited");
+    let output = run_piped(command, Vec::new());
+    assert_eq!(output.status, 0, "{}", output.stderr);
+    assert_eq!(
+        output.stdout,
+        format!("{}\nA:\n\\tmp\n/tmp\n", dos.display()).as_bytes(),
+        "{}",
+        output.stderr
+    );
+}
+
+#[test]
+fn shell_keep_respects_path_changed_before_continuing() {
+    let dos = std::path::Path::new(env!("CARGO_BIN_EXE_bat")).with_file_name("dos");
+    for (script, expected) in [
+        ("/usr/bin/printenv PATH; PATH=/usr/bin; export PATH", "/usr/bin"),
+        ("/usr/bin/printenv PATH; PATH=; export PATH", ""),
+    ] {
+        let mut command = bat(&["-k", script]);
+        command.env_remove("PATH");
+        let output = run_piped(command, b"/usr/bin/printenv PATH\nexit\n".to_vec());
+        assert_eq!(output.status, 0, "{}", output.stderr);
+        assert_eq!(output.stdout, format!("{}\n{expected}\n", dos.display()).as_bytes());
+    }
+}
+
+#[test]
+fn direct_program_preserves_native_variable_names_without_a_shell() {
     let mut command = bat(&["/usr/bin/printenv", "BAT.NATIVE"]);
     command.env("BAT.NATIVE", "kept").env_remove("PATH");
     let output = run_piped(command, Vec::new());
@@ -109,8 +147,78 @@ fn direct_program_inherits_the_native_environment_without_a_shell() {
     let mut command = bat(&["/usr/bin/printenv", "PATH"]);
     command.env_remove("PATH");
     let output = run_piped(command, Vec::new());
-    assert_eq!(output.status, 1, "{}", output.stderr);
+    let dos = std::path::Path::new(env!("CARGO_BIN_EXE_bat")).with_file_name("dos");
+    assert_eq!(output.status, 0, "{}", output.stderr);
+    assert_eq!(output.stdout, format!("{}\n", dos.display()).as_bytes());
+}
+
+#[test]
+fn direct_program_receives_the_startup_session_environment() {
+    let dos = std::path::Path::new(env!("CARGO_BIN_EXE_bat")).with_file_name("dos");
+    let mut command = bat(&["/usr/bin/printenv", "PATH", "HOMEDRIVE", "HOMEPATH", "USERPROFILE"]);
+    command.env_remove("PATH").env("HOME", "/tmp").env("USERPROFILE", "inherited");
+    let output = run_piped(command, Vec::new());
+    assert_eq!(output.status, 0, "{}", output.stderr);
+    assert_eq!(
+        output.stdout,
+        format!("{}\nA:\n\\tmp\n/tmp\n", dos.display()).as_bytes(),
+        "{}",
+        output.stderr
+    );
+}
+
+#[test]
+fn direct_program_preserves_native_path_bytes_after_startup_addition() {
+    let dos = std::path::Path::new(env!("CARGO_BIN_EXE_bat")).with_file_name("dos");
+    let inherited = OsString::from_vec(b"/invalid-\xff:/usr/bin::/bin".to_vec());
+    let mut command = bat(&["/usr/bin/printenv", "PATH"]);
+    command.env("PATH", &inherited);
+    let output = run_piped(command, Vec::new());
+    assert_eq!(output.status, 0, "{}", output.stderr);
+    assert_eq!(
+        output.stdout,
+        [dos.as_os_str().as_encoded_bytes(), b":/invalid-\xff:/usr/bin::/bin\n"].concat(),
+        "{}",
+        output.stderr
+    );
+
+    let inherited = format!("/usr/bin:{}", dos.display());
+    let mut command = bat(&["/usr/bin/printenv", "PATH"]);
+    command.env("PATH", &inherited);
+    let output = run_piped(command, Vec::new());
+    assert_eq!(output.status, 0, "{}", output.stderr);
+    assert_eq!(output.stdout, format!("{inherited}\n").as_bytes());
+
+    let mut command = bat(&["/usr/bin/printenv", "PATH"]);
+    command.env("PATH", "");
+    let output = run_piped(command, Vec::new());
+    assert_eq!(output.status, 0, "{}", output.stderr);
+    assert_eq!(output.stdout, format!("{}:\n", dos.display()).as_bytes());
+}
+
+#[test]
+fn ambiguous_session_home_prevents_child_start() {
+    let root = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("direct-ambiguous-home");
+    fs::create_dir_all(root.join("Sub")).unwrap();
+    fs::create_dir_all(root.join("SUB")).unwrap();
+    let mount = format!("w={}", root.display());
+    let mut command = bat(&["-m", &mount, "/usr/bin/printf", "started"]);
+    command.env("HOME", root.join("sUb")).env("PATH", "/usr/bin");
+    let output = run_piped(command, Vec::new());
+    assert_eq!(output.status, 127, "{}", output.stderr);
     assert!(output.stdout.is_empty(), "{:?}", output.stdout);
+    assert!(output.stderr.contains("ambiguous"), "{}", output.stderr);
+    assert!(!output.stderr.contains(root.to_str().unwrap()), "{}", output.stderr);
+
+    for option in ["-c", "-k"] {
+        let mut command = bat(&["-m", &mount, option, "/usr/bin/printf started"]);
+        command.env("HOME", root.join("sUb")).env("PATH", "/usr/bin");
+        let output = run_piped(command, b"exit\n".to_vec());
+        assert_eq!(output.status, 127, "{option}: {}", output.stderr);
+        assert!(output.stdout.is_empty(), "{option}: {:?}", output.stdout);
+        assert!(output.stderr.contains("ambiguous"), "{option}: {}", output.stderr);
+        assert!(!output.stderr.contains(root.to_str().unwrap()), "{option}: {}", output.stderr);
+    }
 }
 
 #[test]

@@ -1,28 +1,29 @@
 //! The temporary shell-based command forms and direct native programs.
 
-use super::{Context, KEEP_OPTION, RUN_OPTION};
+use super::session::Session;
+use super::{external, Context, KEEP_OPTION, RUN_OPTION, SHELL, SHELL_EXECUTABLE};
 use crate::platform;
 use std::ffi::OsString;
 use std::io;
 use std::process::Command;
 
-const SHELL: &str = "sh";
-const FALLBACK_SHELL: &str = "/bin/sh";
-const INTERACTIVE_SHELL: &str = "sh -i";
 const CANNOT_EXECUTE: i32 = 126;
 
 pub fn run(context: &Context) -> io::Result<i32> {
+    let session = Session::new(context)?;
     match context.arguments.split_first() {
         Some((first, _)) if first == RUN_OPTION || first == KEEP_OPTION => {
-            platform::run_in_foreground(&mut shell_command(context))
+            let mut command = shell_command(context);
+            session.apply_environment(&mut command).map_err(io::Error::other)?;
+            platform::run_in_foreground(&mut command)
         }
-        Some((program, arguments)) => run_program(program, arguments),
+        Some((program, arguments)) => run_program(&session, program, arguments),
         None => unreachable!("a session is handled by the prompt"),
     }
 }
 
 fn shell_command(context: &Context) -> Command {
-    let mut command = Command::new(SHELL);
+    let mut command = Command::new(SHELL_EXECUTABLE);
     match context.arguments.split_first() {
         Some((first, rest)) if first == RUN_OPTION || first == KEEP_OPTION => {
             let (script, parameters) = match rest.split_first() {
@@ -42,15 +43,11 @@ fn shell_command(context: &Context) -> Command {
     command
 }
 
-fn run_program(program: &OsString, arguments: &[OsString]) -> io::Result<i32> {
+fn run_program(session: &Session, program: &OsString, arguments: &[OsString]) -> io::Result<i32> {
     let mut command = Command::new(program);
     command.args(arguments);
-    match platform::run_in_foreground(&mut command) {
-        Err(error) if platform::needs_shell(&error) => {
-            let mut shell = Command::new(FALLBACK_SHELL);
-            shell.arg(RUN_OPTION).arg("exec \"$@\"").arg(SHELL).arg(program).args(arguments);
-            platform::run_in_foreground(&mut shell)
-        }
+    session.apply_environment(&mut command).map_err(io::Error::other)?;
+    match external::run_native(session, &mut command) {
         Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
             eprintln!("bat: cannot run {}: {error}", program.to_string_lossy());
             Ok(CANNOT_EXECUTE)
@@ -63,6 +60,9 @@ fn run_program(program: &OsString, arguments: &[OsString]) -> io::Result<i32> {
 /// directory and the exported variables.
 fn stay_after(mut script: OsString, interactive: bool) -> OsString {
     script.push("\nexec ");
-    script.push(if interactive { INTERACTIVE_SHELL } else { SHELL });
+    script.push(SHELL_EXECUTABLE);
+    if interactive {
+        script.push(" -i");
+    }
     script
 }

@@ -25,7 +25,8 @@ Command forms:
   PROGRAM [ARGS]...        Run one program with exactly these arguments
 
 The command language of -c and -k is still that of `sh`.
-A directly specified native program inherits the host environment unchanged.
+A shell receives the startup session environment, but can change it itself.
+A directly specified native program receives the startup session environment.
 Executable text without an interpreter uses /bin/sh as a fallback.
 
 bat needs its cmd.exe in the directory of its own program file or below it, and

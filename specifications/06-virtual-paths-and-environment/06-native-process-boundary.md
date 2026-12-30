@@ -14,9 +14,11 @@ that child re-enter its existing BAT session rather than create another one.
 
 The consistent session-context rule is not implemented for all routes yet.
 Currently top-level `PROGRAM [ARGS]...` runs native programs directly with
-the host environment and unmodified arguments. Executable text without an
-interpreter falls back to `/bin/sh`; that shell may change its environment.
-The `-c` and `-k` routes still use `sh`.
+the startup session environment and unmodified arguments. Executable text
+without an interpreter falls back to `/bin/sh`; that shell may change its
+environment.
+The `-c` and `-k` routes receive the startup session environment but still use
+`/bin/sh`, which can alter environment variables itself.
 
 ## Native arguments containing paths
 

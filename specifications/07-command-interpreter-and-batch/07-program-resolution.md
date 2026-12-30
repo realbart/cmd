@@ -19,7 +19,9 @@ When searching for a bare name, PATH entries that are files rather than
 directories, including symlinks to files, are skipped. Explicit paths still
 report a non-directory error; ambiguous names and other lookup errors are not
 silently skipped. Windows-style extension and product-module dispatch are
-not implemented yet.
+not implemented yet. When native execution reports an unrecognized format,
+both prompt and direct-program routes use the existing `/bin/sh` fallback;
+that shell can itself alter environment variables.
 
 **Acceptance:** Tests distinguish a built-in from shadowing files, verify
 search order and missing/not-executable errors, run batch and native probes,

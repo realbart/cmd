@@ -3,6 +3,7 @@
 use super::builtins::without_echo_suppression;
 use super::programs::{self, Missing};
 use super::session::Session;
+use super::{RUN_OPTION, SHELL, SHELL_EXECUTABLE};
 use crate::platform;
 use std::io;
 use std::process::Command;
@@ -32,12 +33,30 @@ pub fn run(session: &mut Session, text: &[u8]) {
     if let Err(error) = session.apply_environment(&mut command) {
         return session.fail(error);
     }
-    match platform::run_in_foreground(&mut command) {
+    match run_native(session, &mut command) {
         Ok(status) => session.status = status,
         Err(error) => report(session, program, &error),
     }
     if let Some(status) = platform::end_requested() {
         session.end(status);
+    }
+}
+
+/// Runs a native program, using the system shell only for an unrecognized format.
+pub(super) fn run_native(session: &Session, command: &mut Command) -> io::Result<i32> {
+    match platform::run_in_foreground(command) {
+        Err(error) if platform::needs_shell(&error) => {
+            let mut shell = Command::new(SHELL_EXECUTABLE);
+            shell
+                .arg(RUN_OPTION)
+                .arg("exec \"$@\"")
+                .arg(SHELL)
+                .arg(command.get_program())
+                .args(command.get_args());
+            session.apply_environment(&mut shell).map_err(io::Error::other)?;
+            platform::run_in_foreground(&mut shell)
+        }
+        result => result,
     }
 }
 

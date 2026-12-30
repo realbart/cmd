@@ -163,9 +163,11 @@ case-insensitive lookup. Unmapped paths and paths with dot components remain
 unchanged. If a list cannot be represented with native separators, its whole
 session value is passed unchanged. Otherwise ambiguous case collisions and
 lookup I/O errors stop the child with an error that does not reveal the value.
-The temporary shell-based `-c`/`-k` routes inherit native PATH without adding
-the DOS directory; the shell may initialize PATH itself when it is absent.
-A directly specified native program inherits the host environment unchanged.
+The temporary shell-based `-c`/`-k` routes receive the startup session
+environment. They use `/bin/sh`, which may change the environment, and `-k`
+continues with the shell's current environment rather than adding DOS again.
+A directly specified native program receives the same startup session
+environment as a prompt-session native child.
 Executable text without an interpreter uses `/bin/sh` as a fallback, which
 may itself change the environment. Module loading, nested sessions, and the
 remaining acceptance cases below are not implemented yet.

@@ -19,15 +19,40 @@ roots retain their supplied spelling and existing symlink behavior.
 Link classification, traversal and persistent product-created link types are
 specified under [Linux links](04-filesystem-compatibility.md#linux-links-in-the-windows-view).
 
+## Optional access to otherwise invalid names
+
+The user proposes a Bat-specific `EnablePosixNames` mode for native filenames
+containing characters forbidden in Windows names. Directory listings should
+show these names even while the mode is disabled. Access using such names
+requires the mode to be enabled and the path to be enclosed in double quotes.
+
+`C:` always denotes the drive, including when quoted. To name a local
+directory literally called `C:`, use `".\C:"` with the mode enabled; unquoted
+`.\C:` is not accepted. The same distinction applies to other drive letters.
+An explicit mount can already expose a native directory through an otherwise
+valid Windows name.
+
+This mode is not implemented and is not a Windows or Wine flag or behavior
+claim. Its configuration and lifetime remain to be designed, as does a
+representable syntax for a filename containing a double quote. Do not give
+this mode priority over existing work merely because it was newly specified.
+Define interactions with wildcard matching, redirection, caret escaping and argument
+translation before implementing them; do not silently access a different
+file. The mode cannot make `:` escapable in a Linux-native PATH entry.
+Test disabled and enabled access, listings, quoted and unquoted names, drive
+ambiguity, mappings and collisions. Until then, the interim warning and
+preservation rule below remains in effect.
+
 ## Linux names containing a colon
 
 How Windows and Wine expose Linux names such as `C:` or `a:b` is undecided.
-Until researched, when a known native path cannot be represented as a Windows
-path because a component contains `:`, warn and leave that individual path
-untranslated; do not silently select a different path. A mount may make the
-same native path representable under a valid Windows name, in which case use
-that mapping normally. This temporary rule does not apply just because a name
-contains `^`, which is legal in Windows names.
+Until the proposed mode is implemented and that behavior is researched, when
+a known native path cannot be represented as a Windows path because a
+component contains `:`, warn and leave that individual path untranslated;
+do not silently select a different path. A mount may make the same native
+path representable under a valid Windows name, in which case use that mapping
+normally. This temporary rule does not apply just because a name contains
+`^`, which is legal in Windows names.
 
 The untranslated value is not a valid Windows path merely because it was
 preserved. PATH lists have additional separator constraints: if a Linux PATH

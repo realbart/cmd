@@ -3,6 +3,8 @@
 mod common;
 
 use common::{bat, run_piped, Terminal};
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::process::Command;
 use std::thread;
 use std::time::Duration;
@@ -141,5 +143,27 @@ fn terminal_settings_are_restored_after_a_command() {
     terminal.expect("PROMPT> ");
     terminal.type_keys("exit\r");
     assert_eq!(process.exit_code(), Some(137));
+    assert_eq!(terminal.settings(), before);
+}
+
+#[test]
+fn terminal_settings_are_restored_after_executable_text_is_killed() {
+    let directory = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("terminal-text");
+    fs::create_dir_all(&directory).unwrap();
+    let program = directory.join("terminal-probe");
+    fs::write(&program, b"stty raw -echo\nkill -KILL $$\n").unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+
+    let mut terminal = Terminal::open();
+    let before = terminal.settings();
+    let mut command = prompting_bat();
+    command.current_dir(&directory);
+    let mut process = terminal.start(command);
+    terminal.expect("PROMPT> ");
+    terminal.type_keys("terminal-probe\r");
+    terminal.expect("PROMPT> ");
+    assert_eq!(terminal.settings(), before);
+    terminal.type_keys("exit\r");
+    assert_eq!(process.exit_code(), Some(128 + libc::SIGKILL));
     assert_eq!(terminal.settings(), before);
 }

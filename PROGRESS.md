@@ -14,13 +14,21 @@ warning verbosity must eventually be configurable. A native-executable file
 is run natively even with an `.exe` extension; Windows-style extension and
 product dispatch apply to files without native execute permission.
 
-The prompt-session native PATH portion is implemented in the current step.
-The previous direct-program behavior and other invocation routes still need
-updating. Nested sessions, batch dispatch and product module loading remain
-incomplete. Select implementation steps by the existing priorities and
-dependencies.
+The startup session environment reaches prompt-session children, direct
+programs, and the temporary `-c`/`-k` shells. The latter still use `sh`,
+which can itself change the environment; nested sessions, batch dispatch and
+product module loading remain incomplete. Select implementation steps by the
+existing priorities and dependencies.
 
 ## User clarification: unrepresentable Linux names
+
+The user proposes an optional Bat-specific `EnablePosixNames` mode to access
+filenames with Windows-forbidden characters. Listings should show such names
+regardless; access requires enabling the mode and quoting the path. `C:`
+always denotes the drive, while the literal local directory requires
+`".\C:"` with the mode enabled. Configuration, lifetime and escaping of
+quotes are unresolved. This proposal is specified, not implemented, and is
+not a Windows behavior claim. It does not take priority over existing work.
 
 For a known individual native path that cannot be represented as a Windows
 path because a component contains `:`, warn and leave it untranslated until
@@ -40,6 +48,126 @@ This individual-path warning is specified but **not implemented yet**.
   tested. This experiment does not implement the session PATH changes above.
 
 ## Current step
+
+Run executable native text without a shebang consistently from the prompt,
+`specifications/03-launcher-and-processes/03-processes-and-streams.md` and
+`specifications/07-command-interpreter-and-batch/07-program-resolution.md`.
+Status: **done for native executable-text fallback on Linux**.
+
+- Scope: the existing native executable-text fallback at the prompt; preserve
+  arguments, session environment, streams, status and terminal behavior.
+  Windows extension/module dispatch and replacement of the temporary
+  shell-based `-c`/`-k` routes remain separate steps.
+- Planned checks: `bash scripts/test-focused.sh --test environment --test
+  session --test invocation --test dos_directory --test terminal --test
+  reference`; check an executable `.exe`-named text file, paths and arguments
+  with spaces, shell metacharacters, environment, input and exit status.
+- Baseline: `bash scripts/test-focused.sh --test environment --test session
+  --test invocation --test dos_directory --test terminal --test reference`
+  passed (78 passed, 1 ignored).
+- Red: the same runner failed both new regressions because the prompt reports
+  `Exec format error` instead of starting executable text without a shebang.
+  One earlier test run was interrupted before a result was received.
+- Attempt 1: share the existing shell fallback between direct programs and
+  prompt children when native execution reports an unrecognized format.
+  The original arguments remain data and the fallback receives the session
+  environment; `/bin/sh` can still change it.
+- Review: checked `.exe`-named executable text, spaces and shell metacharacters,
+  session variables, input followed by more prompt commands, signal status,
+  and terminal restoration after a killed fallback. Existing native and
+  direct-program regression tests remain in the runner.
+- Verification: `bash scripts/test-focused.sh --test environment --test session
+  --test invocation --test dos_directory --test terminal --test reference`
+  passed (82 passed, 1 ignored). `timeout --kill-after=5s 120s cargo clippy
+  --offline --locked --all-targets -- -D warnings`, `timeout --kill-after=5s
+  120s cargo build --offline --locked`, and `git diff --check` passed. The
+  local debug binary was rebuilt.
+- `timeout --kill-after=5s 200s python3 scripts/test-pwsh-terminal.py` passed
+  all four real PowerShell terminal cases.
+- Windows/WSL, Wine, macOS and ARM were not tested. Replacing `-c`/`-k`
+  shell syntax, nested sessions, native argument translation and the proposed
+  optional filename mode remain incomplete. Select the next ready step by
+  established priorities and dependencies.
+
+## Previous step: shell-route startup session environment
+
+Pass the startup session environment to the temporary `-c` and `-k` shell
+routes, `specifications/03-launcher-and-processes/02-launch-interpreter.md`
+and `specifications/06-virtual-paths-and-environment/05-environment-import.md`.
+Status: **done for the temporary shell routes on Linux**.
+
+- Scope: startup environment of the existing shell routes, including the
+  shell retained by `-k`. Preserve subsequent PATH edits. Replacing shell
+  syntax with the Bat interpreter, nested `cmd` and argument translation remain
+  separate work.
+- Planned checks: `bash scripts/test-focused.sh --test invocation --test
+  environment --test dos_directory --test terminal`; check missing, empty,
+  non-Unicode and aliased PATH, startup HOME variables, continued `-k` input,
+  PATH edits, native lookup, unrepresentable DOS paths, streams and terminals.
+- Baseline: `bash scripts/test-focused.sh --test invocation --test environment
+  --test dos_directory --test terminal` passed (54 passed).
+- Red: the same runner failed three new regressions: `-c` omits startup
+  session variables, `-k` omits startup PATH, and a native executable in the
+  DOS directory is not found.
+- Attempt 1: apply the same constructed session environment to the shell
+  routes. Start `/bin/sh` explicitly, including on `-k` continuation, so
+  missing or edited PATH and a shadowing DOS `sh` do not prevent the shell
+  from starting. Subsequent PATH edits are not replaced with the startup PATH.
+- Review: checked missing, empty, non-Unicode and symlink-aliased PATH, a
+  colon-containing DOS path and privacy-safe warning, ambiguous HOME error,
+  actual native lookup, continued `-k` input and PATH replacement or clearing.
+- Verification: `bash scripts/test-focused.sh --test invocation --test
+  environment --test dos_directory --test terminal` passed (57 passed).
+  `timeout --kill-after=5s 120s cargo clippy --offline --locked --all-targets
+  -- -D warnings`, `timeout --kill-after=5s 120s cargo build --offline
+  --locked`, and `git diff --check` passed. The local debug binary was rebuilt.
+- `timeout --kill-after=5s 200s python3 scripts/test-pwsh-terminal.py` passed
+  all four real PowerShell terminal cases.
+- Limitation: `-c`/`-k` still use `/bin/sh`, not the Bat interpreter; `sh`
+  can itself alter inherited variables. Windows/WSL, Wine, macOS and ARM were
+  not tested. Next iteration: select one ready step using the established
+  priorities; nested sessions and argument-path translation remain incomplete.
+
+## Previous step: direct startup session environment
+
+Give directly started native programs the startup session environment,
+`specifications/03-launcher-and-processes/02-launch-interpreter.md` and
+`specifications/06-virtual-paths-and-environment/06-native-process-boundary.md`.
+Status: **done for direct native programs on Linux**.
+
+- Scope: direct `bat PROGRAM [ARGS]...`, including executable-text fallback.
+  Leave the temporary `-c`/`-k` routes, native argument translation, and nested
+  sessions for separate steps.
+- Planned checks: `bash scripts/test-focused.sh --test invocation --test
+  environment --test dos_directory --test terminal`; cover startup PATH,
+  existing aliases, missing and non-Unicode PATH, session HOME variables,
+  native program lookup and executable-text fallback while retaining argument,
+  status, stream, signal and terminal behavior.
+- Baseline: `bash scripts/test-focused.sh --test invocation --test environment
+  --test dos_directory --test terminal` passed (50 passed).
+- Red: the same runner failed three new regressions: the direct route does not
+  receive startup session variables, does not prepend DOS to a non-Unicode
+  native PATH, and cannot find an executable in the added DOS directory.
+- Attempt 1: build a session for the direct route and apply its environment
+  both to the native program and the executable-text fallback. Update the old
+  direct-environment expectations, retaining the temporary shell-route tests.
+  The baseline runner passed (53 passed).
+- Review: added checks for an inherited DOS symlink alias, empty PATH, native
+  DOS path separator warnings, fallback PATH and USERPROFILE, and an ambiguous
+  HOME that must stop the child without disclosing its path.
+- Verification: `bash scripts/test-focused.sh --test invocation --test
+  environment --test dos_directory --test terminal` passed (54 passed).
+  `timeout --kill-after=5s 120s cargo clippy --offline --locked --all-targets
+  -- -D warnings`, `timeout --kill-after=5s 120s cargo build --offline
+  --locked`, and `git diff --check` passed. The local debug binary was rebuilt.
+- `timeout --kill-after=5s 200s python3 scripts/test-pwsh-terminal.py` passed
+  all four real PowerShell terminal cases.
+- Windows/WSL, Wine, macOS and ARM were not tested. `-c`/`-k`, nested
+  sessions and native argument translation still do not implement the common
+  session-context contract. Next iteration: select one ready step by the
+  established priorities and dependencies.
+
+## Previous step: prompt-session native PATH
 
 Pass the prompt session's startup DOS directory to native child PATH,
 `specifications/06-virtual-paths-and-environment/05-environment-import.md`
