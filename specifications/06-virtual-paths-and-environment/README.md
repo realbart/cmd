@@ -15,3 +15,4 @@ application-level view, not automatic native-program virtualization.
 - [Native process boundary](06-native-process-boundary.md)
 - [Mapping security and identity](07-mapping-security.md)
 - [Linux hidden attributes](08-linux-hidden-attributes.md)
+- [Windows 11: names with forbidden characters](09-windows-11-forbidden-names.md)

@@ -20,3 +20,11 @@ Sources: [DOS-era GOTO](https://www.easydos.com/goto.html),
 
 **Acceptance:** Bounded tests cover forward and backward jumps, labels that
 are absent or duplicated, casing, loop termination and malformed input.
+
+## Observed on Windows 11 (10.0.26200.10251)
+
+An indented label (blanks before the colon) is found. A missing label prints
+`The system cannot find the batch label specified - NAME`, sets level 1 and
+ends the batch file. Labels count in full (names differing after the eighth
+character are different). `goto` outside a batch file is silent; without a
+label it sets level 1. Details in spec 07/04.

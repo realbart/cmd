@@ -32,3 +32,19 @@ verify that a `.bat` or `.cmd` file is interpreted by `bat` whether or not it
 has execute permission (also when it starts with a shebang), while other
 executable files stay native, and verify that removing a shipped external command's file prevents its
 normal file-based resolution.
+
+## Observed on Windows 11 (10.0.26200.10251)
+
+From `tests/windows/open-questions-2.cmd` (group 12):
+
+- A batch file found through PATH keeps the typed name in `%0` (`p4`); `%~f0`
+  is the full path where it was found, `%~dp0` its directory with a trailing
+  backslash; this does not change when the current directory changes or when
+  it is started with `call`.
+- The same name in quotes (`"p4"`) still finds the file but `%0` is `"p4"` and
+  `%~f0` is the current directory plus `p4` (not the found path).
+- A name with blanks needs quotes for arguments (`"spaced name.bat" a b` gives
+  `%0` = `"spaced name.bat"`, `%1` = `a`); inside `cmd /c` the unquoted
+  `spaced name.bat` and `spaced name` were also found (no arguments).
+- An unknown command prints `'name' is not recognized as an internal or
+  external command,` / `operable program or batch file.` and sets 9009.

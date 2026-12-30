@@ -30,3 +30,13 @@ Test file and directory moves, wildcards, overwrite prompts, cross-filesystem
 behavior, failures, timestamps, interruption and exit status against each
 selected profile. Do not equate Unix rename semantics with all Windows
 behaviors. Attribute transfer and external changes remain open decisions.
+
+## Observed on Windows 11 (10.0.26200.10251)
+
+Recorded with `tests/windows/open-questions-2.cmd` (group 5).
+
+- Moving a file prints `        1 file(s) moved.`, also when the target is a
+  directory written with a trailing backslash (`move w\f3.dat w\a\`).
+- Moving or renaming a directory prints `        1 dir(s) moved.`.
+- A missing source prints `The system cannot find the file specified.`,
+  level 1.

@@ -24,3 +24,9 @@ Sources: [DOS-era CHOICE](https://www.easydos.com/choice.html),
 **Acceptance:** In a timeout-bounded PTY test, send valid and invalid keys,
 test the case-sensitive setting, default timeout, redirected input and
 interruption. Compare returned `ERRORLEVEL` and output with Windows 95.
+
+## Observed on Windows 11 (10.0.26200.10251)
+
+`echo y| choice /c yn /m Question` printed `Question [Y,N]?Y` and returned
+error level 1 (the position of the chosen key in the list). Recorded with
+`tests/windows/open-questions-2.cmd` (group 6).

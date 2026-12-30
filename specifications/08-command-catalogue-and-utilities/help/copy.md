@@ -58,3 +58,23 @@ requires verification against the pinned Windows version before enforcing it.
 Verify omitted destinations, binary and text `1A` handling, option placement,
 wildcards, joining, overwrite policies, existing/self targets, redirection,
 errors, partial writes and status against each profile with bounded timeouts.
+
+## Observed on Windows 11 (10.0.26200.10251)
+
+Recorded with `tests/windows/open-questions-2.cmd` (group 5), run as
+`cmd /d /c "..."` with empty standard input.
+
+- Success prints `        1 file(s) copied.` (eight blanks before the count).
+  With wildcards each source name is printed as given first
+  (`w\f1.txt`, `w\f2.txt`, then `        2 file(s) copied.`).
+- Existing destinations are overwritten without asking, with or without `/y`,
+  and also with `echo y|` or `echo n|` piped in, because this is not an
+  interactive prompt context. (The prompt itself was not observed.)
+- Copying into an existing directory puts the file inside it.
+- `copy a+b c` prints both names and `1 file(s) copied.`; the result is `a`
+  followed by `b` and a trailing Ctrl+Z byte (text-mode concatenation).
+- A missing source prints `The system cannot find the file specified.`,
+  level 1. A copy onto itself prints `The file cannot be copied onto itself.`
+  and `        0 file(s) copied.`, level 1.
+- `copy` without arguments prints `The syntax of the command is incorrect.`,
+  level 1.

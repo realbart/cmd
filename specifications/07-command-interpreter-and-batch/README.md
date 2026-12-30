@@ -17,3 +17,5 @@ experiments are deferred for the current phase.
 - [Program resolution and execution](07-program-resolution.md)
 - [Nested interpreters](08-nested-bat-sessions.md)
 - [START and new windows](09-start-and-new-window.md)
+- [Observed on Windows 11](10-windows-11-observations.md)
+- [Observed on Windows 11, round 2](11-windows-11-observations-round-2.md)

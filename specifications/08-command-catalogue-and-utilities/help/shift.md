@@ -21,3 +21,9 @@ Sources: [DOS-era SHIFT](https://www.easydos.com/shift.html),
 
 **Acceptance:** A bounded batch test checks repeated shifts, more than nine
 arguments, missing arguments and independent nested-call argument state.
+
+## Observed on Windows 11 (10.0.26200.10251)
+
+`shift /x` (unknown option) prints `Invalid parameter to SHIFT command`, sets
+level 1 and shifts nothing; a plain `shift` outside a batch file is accepted
+silently. `shift` keeps the error level. Details in spec 07/04.

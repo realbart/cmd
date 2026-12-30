@@ -25,3 +25,29 @@ Sources: [DOS-era IF](https://www.easydos.com/if.html),
 
 **Acceptance:** Bounded batch tests cover each condition, `NOT`, true and
 false branches, error-level thresholds, missing files and malformed syntax.
+
+## Observed on Windows 11 (10.0.26200.10251)
+
+Recorded with `tests/windows/open-questions-2.cmd` (group 3); each line was run
+as `cmd /d /c "..."`. Output is shown between brackets.
+
+- `==` compares strings and is case sensitive: `if "a"=="A"` is false;
+  `if /i "a"=="A"` is true. `if "" == ""` is true.
+- Comparison operators `equ lss` and so on compare numerically when both sides
+  are numbers (`2 lss 10` true, `10 lss 9` false, `0x10 equ 16` true), and as
+  strings otherwise (`a lss b` true). **Quoted numbers compare as strings**:
+  `"2" lss "10"` is false.
+- `exist d`, `not exist`, `defined PATH`, `defined nopevar`, `cmdextversion 2`
+  work as expected. `if errorlevel 3` is true when the level is 3 or more, and
+  `if errorlevel 4` is false after a level of 3.
+- `if 1==1 echo a else echo b` is not an else: it prints `a else echo b `.
+  `if 1==1 (echo a) else (echo b)` prints `a`, and with `1==2` prints `b`.
+- `if %nopevar%==x echo y` (empty expansion) prints nothing and is not an
+  error at the command line.
+- `if 1==1 echo a& echo b` prints `a` and `b `, and `if 1==2 echo a& echo b`
+  prints nothing: the `& echo b` belongs to the IF body and is skipped when
+  the condition is false.
+- Errors, all with error level 1: `if` and `if 1==1` print `The syntax of the
+  command is incorrect.`; `if ==1 echo x` prints `echo was unexpected at this
+  time.`.
+- Nesting works: `if 1==1 if 2==2 echo nested`; `if not 1==2 echo not`.

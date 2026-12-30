@@ -22,3 +22,9 @@ Sources: [DOS-era CHCP](https://www.easydos.com/chcp.html),
 
 **Acceptance:** Bounded tests check querying, supported and invalid values,
 character round trips, subprocess inheritance and terminal restoration.
+
+## Observed on Windows 11 (10.0.26200.10251)
+
+`chcp` without arguments prints `Active code page: 437` on an en-US system
+and leaves the error level 0 (recorded with
+`tests/windows/open-questions-2.cmd`, group 6).

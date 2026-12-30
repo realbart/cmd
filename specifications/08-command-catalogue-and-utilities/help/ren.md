@@ -32,3 +32,15 @@ Verify wildcard substitutions, directories, missing and existing targets,
 case-only changes, case-colliding host names, errors and status. Hidden
 attribute behavior after rename is still an
 [open decision](../../06-virtual-paths-and-environment/08-linux-hidden-attributes.md).
+
+## Observed on Windows 11 (10.0.26200.10251)
+
+Recorded with `tests/windows/open-questions-2.cmd` (group 5).
+
+- `ren w\f1.txt h1.txt` renames silently; the new name is a name only.
+- A path in the new name (`ren w\f2.txt w\h2.txt`) prints `The syntax of the
+  command is incorrect.`, level 1.
+- Wildcards work: `ren w\*.dat *.bak`.
+- A missing source prints `The system cannot find the file specified.`,
+  level 1. `ren w` (one argument) prints `The syntax of the command is
+  incorrect.`, level 1.

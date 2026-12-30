@@ -54,3 +54,7 @@ Owners, short names, alternate streams, sorting and timestamps require
 platform-specific decisions. Test attribute filters, wildcard edge cases,
 empty results, ordering, recursion and paging against the selected reference,
 including redirected output and timeout-bounded input.
+
+Measured layout, switches and error texts on Windows 11 are in
+[windows-11-dir-observations.md](../windows-11-dir-observations.md). `dir /b /s`
+prints full paths without a trailing backslash.

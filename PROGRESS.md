@@ -2237,6 +2237,28 @@ on real Windows. Otherwise continue the remaining environment import
 acceptance and program-resolution dependencies, including native module
 loading.
 
+## Windows 11 measurements (specs only, no Rust changes)
+
+- Scripts in `tests/windows/` (`forbidden-names.cmd`/`.ps1` are kept as a
+  log; the user runs them on a Windows 11 VM and pastes the output).
+- Results are in `specifications/07-command-interpreter-and-batch/10-*.md`
+  and `11-*.md`, `08-command-catalogue-and-utilities/windows-11-dir-observations.md`
+  and `06-virtual-paths-and-environment/09-windows-11-forbidden-names.md`.
+  The specs 07/03-07, 08/02 and the help files for if, for, copy, del, move,
+  ren, call, goto, shift, choice, chcp and dir have observation sections.
+- The implementation deviates from these findings and has not been changed:
+  echo-on display, `REM` swallowing `&`, `setlocal`/`shift` errors, a batch
+  started without `call` not returning, `goto` outside a batch, `^!`,
+  `call :missing` continuing the batch, errorlevel rules.
+- Invalid or unexplained measurements are marked in the specs (del of a
+  read-only file, `rd lvl1`, caret followed by an empty line).
+- Design (not implemented, in 06/09): POSIX-profile names with forbidden
+  characters are quoted; `|` escapes (`|*`, `|?`, `|\`, `|"`, `||`) only inside
+  quotes; `""` also gives a literal quote; `.\c:` disambiguates a drive.
+- Not measured: the actual WSL character mapping (WSL does not run on the VM).
+- Next: implement these deviations (IF, FOR, `CALL :label`, MD/RD, COPY/MOVE/
+  REN/DEL) following the `prompt.txt` workflow.
+
 ## Decisions (user)
 
 - No daemon. Only `bat` and command files that DOS also has are installed.

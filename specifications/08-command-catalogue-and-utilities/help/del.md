@@ -44,3 +44,17 @@ selection, missing files, read-only and hidden entries, wildcard semantics,
 recursion, symlinks, errors and exit status against each pinned profile.
 Linux attribute semantics require the agreed product model and further
 decisions; `/F` must not bypass host permissions.
+
+## Observed on Windows 11 (10.0.26200.10251)
+
+Recorded with `tests/windows/open-questions-2.cmd` (group 5) and round 1.
+
+- Deleting existing files is silent. `del w\*.txt` removes all matches.
+- Naming a directory asks `<full path>\*, Are you sure (Y/N)? ` without a line
+  break; with empty standard input nothing is deleted and the level is 0.
+- A name that matches nothing prints `Could Not Find <full path>` with error
+  level 0 (the full path is the resolved path, not the text typed).
+- `del` without arguments prints `The syntax of the command is incorrect.`,
+  level 1.
+- The read-only and `/f` behavior is still unmeasured: the planned case
+  tested a file that had been renamed earlier.
