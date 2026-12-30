@@ -11,6 +11,9 @@ It behaves like Windows:
 - it uses the parent's streams, and the parent receives its exit status;
 - `subst` mappings and attributes stay shared.
 
+The nested interpreter inherits the parent's current PATH; it does not add
+the DOS directory again, including when the parent removed it.
+
 Executing or calling a `.bat`/`.cmd` file starts no new process.
 
 State that a native environment cannot express, such as the directory per drive

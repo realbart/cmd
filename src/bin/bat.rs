@@ -25,6 +25,8 @@ Command forms:
   PROGRAM [ARGS]...        Run one program with exactly these arguments
 
 The command language of -c and -k is still that of `sh`.
+A directly specified native program inherits the host environment unchanged.
+Executable text without an interpreter uses /bin/sh as a fallback.
 
 bat needs its cmd.exe in the directory of its own program file or below it, and
 adds the directory that holds it to PATH if it is not already there.

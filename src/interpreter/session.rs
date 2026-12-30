@@ -1,6 +1,7 @@
 //! The state of one command session.
 
-use super::{native_search_path, Context, PATH_VARIABLE};
+use super::environment::{import_environment, native_value};
+use super::{Context, PATH_VARIABLE};
 use crate::drives::Drives;
 use crate::mappings::MountTable;
 use crate::platform;
@@ -30,9 +31,8 @@ pub struct Session {
     pub variables: Variables,
     /// Folded names of the variables that differ from the inherited environment.
     changed: BTreeSet<Vec<u8>>,
+    initial_native_path: Option<OsString>,
     pub drives: Drives,
-    /// The original native `PATH`, until the session explicitly changes it.
-    inherited_path: Option<OsString>,
     /// The exit status of the last command.
     pub status: i32,
     /// Whether the prompt is shown (`ECHO ON`).
@@ -45,23 +45,21 @@ impl Session {
     /// Starts with the inherited environment, the DOS directory in `PATH` and
     /// the drive that shows the current directory.
     pub fn new(context: &Context) -> io::Result<Self> {
-        let mut variables = Variables::default();
-        for (name, value) in env::vars_os() {
-            variables.import(&platform::into_bytes(name), &platform::into_bytes(value));
-        }
+        let variables = import_environment(&context.mounts);
         let home = home_directory();
         // A removed directory is as good as one that no drive shows.
         let start = env::current_dir().ok();
         let (drives, warning) =
             Drives::new(context.mounts.clone(), start.as_deref(), home.as_deref())
                 .map_err(io::Error::other)?;
-        let native_path = native_search_path(context)?;
-        let (shown_path, left_out) = search_path::to_windows(&native_path, &context.mounts);
+        let native_path = env::var_os(PATH_VARIABLE);
+        let imported_path =
+            search_path::import(native_path.as_deref(), &context.mounts, &context.dos_directory)?;
         let mut session = Self {
             variables,
             changed: BTreeSet::new(),
+            initial_native_path: imported_path.native,
             drives,
-            inherited_path: None,
             status: 0,
             echo: true,
             exit: None,
@@ -70,16 +68,19 @@ impl Session {
             // There is no other place to report that standard error is closed.
             let _ = writeln!(io::stderr(), "{warning}");
         }
-        if !left_out.is_empty() {
+        if !imported_path.omitted.is_empty() {
             // There is no other place to report that standard error is closed.
             let _ = writeln!(
                 io::stderr(),
                 "{} PATH entries cannot be represented and will not be searched by bat.",
-                left_out.len()
+                imported_path.omitted.len()
             );
         }
-        session.set_variable(PATH_VARIABLE.as_bytes(), shown_path.as_bytes());
-        session.inherited_path = Some(native_path);
+        if imported_path.native_dos_omitted {
+            // There is no other place to report that standard error is closed.
+            let _ = writeln!(io::stderr(), "DOS directory cannot be represented in native PATH.");
+        }
+        session.variables.set(PATH_VARIABLE.as_bytes(), imported_path.windows.as_bytes());
         session.set_home_variables(&context.mounts, home);
         session.update_current_directory();
         Ok(session)
@@ -103,9 +104,6 @@ impl Session {
     }
 
     pub fn set_variable(&mut self, name: &[u8], value: &[u8]) {
-        if fold(name) == fold(PATH_VARIABLE.as_bytes()) {
-            self.inherited_path = None;
-        }
         self.variables.set(name, value);
         self.changed.insert(fold(name));
     }
@@ -118,24 +116,33 @@ impl Session {
                 command.env_remove(name);
             }
         }
+        let path_key = fold(PATH_VARIABLE.as_bytes());
         for key in &self.changed {
+            if *key == path_key {
+                continue;
+            }
             if let Some((name, value)) = self.variables.entry(key) {
-                command.env(platform::to_os(name), platform::to_os(value));
+                command.env(platform::to_os(name), native_value(value, &self.drives)?);
             }
         }
         self.apply_search_path(command)
     }
 
-    /// Programs expect a native `PATH` under exactly that name.
+    /// Supplies the startup PATH or translates a later session PATH change.
     fn apply_search_path(&self, command: &mut Command) -> Result<(), &'static str> {
+        if !self.changed.contains(&fold(PATH_VARIABLE.as_bytes())) {
+            if let Some(path) = &self.initial_native_path {
+                command.env(PATH_VARIABLE, path);
+            } else {
+                command.env_remove(PATH_VARIABLE);
+            }
+            return Ok(());
+        }
         if let Some((name, _)) = self.variables.entry(PATH_VARIABLE.as_bytes()) {
             command.env_remove(platform::to_os(name));
         }
         let current = self.variables.get(PATH_VARIABLE.as_bytes()).unwrap_or_default();
-        if let Some(native) = &self.inherited_path {
-            // This keeps the directories that no drive shows.
-            command.env(PATH_VARIABLE, native);
-        } else if current.is_empty() {
+        if current.is_empty() {
             command.env_remove(PATH_VARIABLE);
         } else {
             let (native, omitted) = search_path::to_native(current, &self.drives);

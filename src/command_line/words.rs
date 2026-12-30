@@ -9,6 +9,7 @@ const REMARK: &[u8] = b"rem";
 /// Within a group an unquoted `)` ends the command too.
 pub fn command(cursor: &mut Cursor, in_group: bool) -> Result<Command, ParseError> {
     let mut text = Vec::new();
+    let mut raw_text = Vec::new();
     let mut redirections = Vec::new();
     let mut quoted = false;
     while let Some(byte) = cursor.peek() {
@@ -29,13 +30,17 @@ pub fn command(cursor: &mut Cursor, in_group: bool) -> Result<Command, ParseErro
             }
             // `@` only switches the echo off, so `@rem` is a remark as well.
             if text.iter().all(|&byte| byte == b'@') && starts_remark(cursor.rest()) {
-                text.extend(remark(cursor));
+                let remark = remark(cursor);
+                text.extend_from_slice(&remark);
+                raw_text.extend(remark);
                 break;
             }
         }
+        let before = cursor.rest();
         take(cursor, &mut text, &mut quoted)?;
+        raw_text.extend_from_slice(&before[..before.len() - cursor.rest().len()]);
     }
-    Ok(Command { text, redirections })
+    Ok(Command { text, raw_text, redirections })
 }
 
 /// Reads the redirection at the cursor, if one starts there.

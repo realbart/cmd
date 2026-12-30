@@ -3,7 +3,11 @@
 mod common;
 
 use common::{bat, run_piped, Running};
+use std::ffi::OsString;
+use std::fs;
 use std::io::{BufRead, BufReader};
+use std::os::unix::ffi::OsStringExt;
+use std::os::unix::fs::PermissionsExt;
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
@@ -63,6 +67,76 @@ fn arguments_directory_and_environment_are_kept() {
 
     let output = run_piped(bat(&["printf", "%s|", "a b", "-n"]), Vec::new());
     assert_eq!(output.stdout, b"a b|-n|");
+}
+
+#[test]
+fn command_forms_keep_the_callers_native_path() {
+    let inherited = OsString::from_vec(b"/invalid-\xff:/usr/bin::/bin".to_vec());
+    let cases: &[(&[&str], &[u8], &[u8])] = &[
+        (&["-c", "/usr/bin/printenv PATH"], b"", b"/invalid-\xff:/usr/bin::/bin\n"),
+        (
+            &["-k", "/usr/bin/printenv PATH"],
+            b"/usr/bin/printenv PATH\nexit\n",
+            b"/invalid-\xff:/usr/bin::/bin\n/invalid-\xff:/usr/bin::/bin\n",
+        ),
+        (&["/usr/bin/printenv", "PATH"], b"", b"/invalid-\xff:/usr/bin::/bin\n"),
+    ];
+    for (arguments, input, expected) in cases {
+        let mut command = bat(arguments);
+        command.env("PATH", &inherited);
+        let output = run_piped(command, input.to_vec());
+        assert_eq!(output.status, 0, "{arguments:?}: {}", output.stderr);
+        assert_eq!(output.stdout, *expected, "{arguments:?}: {}", output.stderr);
+    }
+
+    let dos = std::path::Path::new(env!("CARGO_BIN_EXE_bat")).with_file_name("dos");
+    let inherited = format!("/usr/bin:{}", dos.display());
+    let mut command = bat(&["-c", "/usr/bin/printenv PATH"]);
+    command.env("PATH", &inherited);
+    let output = run_piped(command, Vec::new());
+    assert_eq!(output.status, 0, "{}", output.stderr);
+    assert_eq!(output.stdout, format!("{inherited}\n").as_bytes());
+}
+
+#[test]
+fn direct_program_inherits_the_native_environment_without_a_shell() {
+    let mut command = bat(&["/usr/bin/printenv", "BAT.NATIVE"]);
+    command.env("BAT.NATIVE", "kept").env_remove("PATH");
+    let output = run_piped(command, Vec::new());
+    assert_eq!(output.status, 0, "{}", output.stderr);
+    assert_eq!(output.stdout, b"kept\n");
+
+    let mut command = bat(&["/usr/bin/printenv", "PATH"]);
+    command.env_remove("PATH");
+    let output = run_piped(command, Vec::new());
+    assert_eq!(output.status, 1, "{}", output.stderr);
+    assert!(output.stdout.is_empty(), "{:?}", output.stdout);
+}
+
+#[test]
+fn direct_program_handles_executable_text_and_start_errors() {
+    let directory = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("direct-program");
+    fs::create_dir_all(&directory).unwrap();
+    let script = directory.join("script");
+    fs::write(&script, b"printf '<%s>\\n' \"$1\"\n").unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    let output = run_piped(bat(&[script.to_str().unwrap(), "a b"]), Vec::new());
+    assert_eq!((output.status, output.stdout.as_slice()), (0, &b"<a b>\n"[..]), "{}", output.stderr);
+
+    let mut command = bat(&["script", "found"]);
+    command.env("PATH", &directory);
+    let output = run_piped(command, Vec::new());
+    assert_eq!((output.status, output.stdout.as_slice()), (0, &b"<found>\n"[..]), "{}", output.stderr);
+
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o644)).unwrap();
+    let output = run_piped(bat(&[script.to_str().unwrap()]), Vec::new());
+    assert_eq!(output.status, 126, "{}", output.stderr);
+    assert!(!output.stderr.is_empty());
+
+    let missing = directory.join("missing");
+    let output = run_piped(bat(&[missing.to_str().unwrap()]), Vec::new());
+    assert_eq!(output.status, 127, "{}", output.stderr);
+    assert!(!output.stderr.is_empty());
 }
 
 #[test]
@@ -133,6 +207,8 @@ fn command_ended_by_a_signal_gives_128_plus_its_number() {
         let output = run_piped(bat(&["-c", script]), Vec::new());
         assert_eq!((output.status, output.stderr.as_str()), (expected, ""), "{script}");
     }
+    let output = run_piped(bat(&["/bin/sh", "-c", "kill -TERM $$"]), Vec::new());
+    assert_eq!((output.status, output.stderr.as_str()), (143, ""));
 }
 
 /// Starts a command that reports its PID and then runs for a long time.

@@ -49,6 +49,10 @@ users can modify is skipped too: recognition says what a file claims to be, not
 that it can be trusted. With several candidates the least deeply nested one
 wins, then the first by name.
 
+For the currently recognized 64-bit little-endian ELF format, the marker's
+bytes must lie within its declared section. This check is not a complete ELF
+validator or a module loader.
+
 Without a valid `cmd.exe`, `bat` does not start an interpreter: it reports
 where it searched and exits with an error. `--help` still works.
 

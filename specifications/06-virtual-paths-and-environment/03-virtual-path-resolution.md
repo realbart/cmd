@@ -16,6 +16,66 @@ initialization using the filesystem, following symlinks before their parent
 components. Store the resulting directory for both translations. Other mount
 roots retain their supplied spelling and existing symlink behavior.
 
+Link classification, traversal and persistent product-created link types are
+specified under [Linux links](04-filesystem-compatibility.md#linux-links-in-the-windows-view).
+
+## Linux names containing a colon
+
+How Windows and Wine expose Linux names such as `C:` or `a:b` is undecided.
+Until researched, when a known native path cannot be represented as a Windows
+path because a component contains `:`, warn and leave that individual path
+untranslated; do not silently select a different path. A mount may make the
+same native path representable under a valid Windows name, in which case use
+that mapping normally. This temporary rule does not apply just because a name
+contains `^`, which is legal in Windows names.
+
+The untranslated value is not a valid Windows path merely because it was
+preserved. PATH lists have additional separator constraints: if a Linux PATH
+entry cannot be represented without ambiguity, warn and omit that entry as
+specified in [environment import](05-environment-import.md). Do not expose
+environment values in warnings. Configurable warning verbosity remains future
+work.
+
+This warning for individual paths is a requirement, not a claim about the
+current implementation. The user reports that Wine `dir` shows such names
+while `type` and Notepad cannot open them; this has not been independently
+verified. Research real Windows/WSL and Wine separately, including `dir`,
+`type`, direct file APIs and possible 8.3 names such as `~1`, with bounded
+repeatable tests and recorded versions. Do not assume an 8.3 alias exists or
+is valid for a WSL name: short-name generation can be disabled. Determine
+whether any observed aliases preserve identity and handle collisions before
+using them.
+
+## WSL paths and UNC names
+
+The user requires a way for `bat` to work with Windows paths to WSL files,
+such as `\\wsl$\Ubuntu\home\user\file` and
+`\\wsl.localhost\Ubuntu\home\user\file`. This is a requirement, not an
+implemented feature: the current resolver rejects UNC paths.
+[Microsoft's WSL filesystem documentation](https://learn.microsoft.com/en-us/windows/wsl/filesystems)
+(accessed 2026-12-30) describes Windows access via `\\wsl$`. Wine is a
+separate implementation; its support for these names and their aliases has
+not been verified and must not be assumed.
+
+On native Windows, use an available WSL UNC provider without redirecting the
+path to a different distribution. On Linux, provide a way to associate a
+distribution name with an explicitly chosen accessible native root, so a
+WSL-style path can be used even without a Windows UNC provider. The
+configuration interface and any automatic discovery require further design;
+do not infer that an arbitrary distribution name means the local `/`. Apply
+the normal mappings, exclusions, permissions and case-collision rules.
+Unknown, unavailable or ambiguous destinations must fail clearly rather than
+resolve elsewhere. The two WSL namespace forms must refer to the same
+configured distribution where both are supported; other UNC servers and
+shares remain separate and must not be treated as WSL.
+
+Acceptance requires bounded tests for both forms, multiple distinct
+distributions, missing mappings, inaccessible and excluded paths, case
+collisions, and paths passed across the native-process boundary. Record real
+Windows/WSL and Wine versions and results separately; unavailable platforms
+are untested, not passed. General UNC enumeration and command-specific UNC
+behavior remain to be researched.
+
 **Acceptance:** Round-trip mapped paths where unambiguous; test overlapping
 roots, root boundaries (`/foo` versus `/foobar`), drive-relative paths,
 quoted names, symlinks, missing drives and cross-drive `CD`. Unmapped or

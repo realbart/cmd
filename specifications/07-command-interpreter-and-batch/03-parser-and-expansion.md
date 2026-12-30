@@ -5,6 +5,10 @@ groups, variables and expansion timing by compatibility profile. Include
 `%VAR%`, batch `%0` through `%9`, `%*`, `%%` and FOR variables; modern
 extensions such as `!VAR!` and `%~` modifiers must be identified separately.
 Retain sufficient raw syntax to reproduce argument and echo behavior.
+Parsed commands retain their input syntax before caret removal, excluding
+redirections and carriage returns. Execution still uses the existing
+caret-processed text; the retained syntax is not yet used for native argument
+translation.
 
 **Acceptance:** Documentation-based tests cover quoted metacharacters,
 empty and undefined variables, expansion inside blocks, delayed expansion,

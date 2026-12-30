@@ -125,6 +125,11 @@ fn terminal_settings_are_restored_after_a_command() {
         assert_eq!(terminal.settings(), before, "{script}");
     }
 
+    let mut process =
+        terminal.start(bat(&["/bin/sh", "-c", "stty raw -echo; kill -KILL $$"]));
+    assert_eq!(process.exit_code(), Some(137));
+    assert_eq!(terminal.settings(), before);
+
     // A killed interactive shell still owns the terminal's foreground.
     let mut command = prompting_bat();
     command.env("PS1", "SH> ").env_remove("ENV");

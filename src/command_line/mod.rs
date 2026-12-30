@@ -32,6 +32,8 @@ pub enum Node {
 pub struct Command {
     /// The command and its arguments, with escaping carets and redirections removed.
     pub text: Vec<u8>,
+    /// Input syntax before caret removal, without redirections or carriage returns.
+    pub raw_text: Vec<u8>,
     /// In the order in which they were written, which is the order to apply them in.
     pub redirections: Vec<Redirection>,
 }

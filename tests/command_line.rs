@@ -171,3 +171,28 @@ fn bytes_that_are_not_utf8_are_kept() {
     };
     assert_eq!(command.text, b"echo \xff\xfe");
 }
+
+#[test]
+fn raw_command_syntax_keeps_escapes_across_redirections_and_pipes() {
+    let input = br#"tool a^\b "c^\d" ^> 2>nul|other ^\x"#;
+    let Some(Node::Pipe(commands)) = parse(input).unwrap() else {
+        panic!("not a pipe");
+    };
+    let Node::Command(first) = &commands[0] else { panic!("not a command") };
+    let Node::Command(second) = &commands[1] else { panic!("not a command") };
+    assert_eq!(first.text, br#"tool a\b "c^\d" > "#);
+    assert_eq!(second.text, br"other \x");
+    assert_eq!(first.raw_text, br#"tool a^\b "c^\d" ^> "#);
+    assert_eq!(second.raw_text, br"other ^\x");
+
+    let Some(Node::Command(remark)) = parse(b"@rem \xff ^\\ & rest").unwrap() else {
+        panic!("not a remark");
+    };
+    assert_eq!(remark.raw_text, b"@rem \xff ^\\ & rest");
+
+    let Some(Node::Command(continued)) = parse(b"tool a^\nb").unwrap() else {
+        panic!("not a continued command");
+    };
+    assert_eq!(continued.text, b"tool ab");
+    assert_eq!(continued.raw_text, b"tool a^\nb");
+}

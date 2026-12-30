@@ -181,6 +181,7 @@ then the key is unknown and rejected.
 | Compatibility | profile (`modern`, `dos622`, `win95`), command extensions (`/E`), delayed expansion (`/V`) |
 | Text | encoding of batch files (UTF-8, CP437, CP850), default code page, line ending written by redirection, Unicode output (`/U`, `/A`) |
 | Locale | format of `%DATE%`, `%TIME%`, numbers and message language; scripts often parse these |
+| Diagnostics | configurable warning verbosity; exact settings and levels remain to be decided |
 | Files | handling of names differing only in case, dot files as hidden, mode or umask of new files, following symlinks, reserved names such as `CON` and `NUL` |
 | Programs | `PATHEXT`, running native executables and `#!` scripts, an explicitly chosen runner for Windows executables, names that must not resolve to host programs |
 | Unattended runs | maximum run time of a command, maximum `CALL` nesting, answer to prompts such as "Terminate batch job (Y/N)?" without a terminal, propagation of `SIGTERM` |

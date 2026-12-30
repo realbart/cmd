@@ -17,7 +17,7 @@ drivers are inventoried separately from interactive commands.
 
 Research modern additions separately: `CMD`, `SETLOCAL`, `ENDLOCAL`, `PUSHD`,
 `POPD`, `START`, `ASSOC`, `FTYPE`, `COLOR`, `TITLE`, `FINDSTR`, `WHERE`,
-`TIMEOUT` and modern `FOR`/`SET` extensions. Their presence, syntax and
+`TIMEOUT`, `MKLINK`, `FSUTIL` and modern `FOR`/`SET` extensions. Their presence, syntax and
 internal/external status must be tied to the selected Windows CMD version.
 
 Research sources include the [historical DOS index](https://www.easydos.com/dosindex.html)

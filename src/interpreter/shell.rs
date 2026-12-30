@@ -1,18 +1,24 @@
-//! The forms that `sh` still interprets: `-c`, `-k` and running one program.
+//! The temporary shell-based command forms and direct native programs.
 
-use super::{native_search_path, Context, KEEP_OPTION, PATH_VARIABLE, RUN_OPTION};
+use super::{Context, KEEP_OPTION, RUN_OPTION};
 use crate::platform;
 use std::ffi::OsString;
 use std::io;
 use std::process::Command;
 
 const SHELL: &str = "sh";
+const FALLBACK_SHELL: &str = "/bin/sh";
 const INTERACTIVE_SHELL: &str = "sh -i";
+const CANNOT_EXECUTE: i32 = 126;
 
 pub fn run(context: &Context) -> io::Result<i32> {
-    let mut command = shell_command(context);
-    command.env(PATH_VARIABLE, native_search_path(context)?);
-    platform::run_in_foreground(&mut command)
+    match context.arguments.split_first() {
+        Some((first, _)) if first == RUN_OPTION || first == KEEP_OPTION => {
+            platform::run_in_foreground(&mut shell_command(context))
+        }
+        Some((program, arguments)) => run_program(program, arguments),
+        None => unreachable!("a session is handled by the prompt"),
+    }
 }
 
 fn shell_command(context: &Context) -> Command {
@@ -31,13 +37,26 @@ fn shell_command(context: &Context) -> Command {
             // The word after the script becomes `$0`, the parameters follow it.
             command.arg(RUN_OPTION).arg(script).arg(SHELL).args(parameters);
         }
-        _ => {
-            // Passing the words as parameters keeps words such as `--help` from
-            // being read as options of the shell.
-            command.arg(RUN_OPTION).arg("exec \"$@\"").arg(SHELL).args(&context.arguments);
-        }
+        _ => unreachable!("only -c and -k use a shell command"),
     }
     command
+}
+
+fn run_program(program: &OsString, arguments: &[OsString]) -> io::Result<i32> {
+    let mut command = Command::new(program);
+    command.args(arguments);
+    match platform::run_in_foreground(&mut command) {
+        Err(error) if platform::needs_shell(&error) => {
+            let mut shell = Command::new(FALLBACK_SHELL);
+            shell.arg(RUN_OPTION).arg("exec \"$@\"").arg(SHELL).arg(program).args(arguments);
+            platform::run_in_foreground(&mut shell)
+        }
+        Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+            eprintln!("bat: cannot run {}: {error}", program.to_string_lossy());
+            Ok(CANNOT_EXECUTE)
+        }
+        result => result,
+    }
 }
 
 /// Extends a script so that a new shell takes over after it, which keeps the

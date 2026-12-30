@@ -1,6 +1,450 @@
 # Progress
 
+Newly added specifications do not automatically take priority over existing
+work; select steps using the documented priorities and dependencies.
+
+## User clarification: session environment and executable files
+
+The user superseded the previous direct-program environment decision: all
+invocation forms should use the session environment. Add the DOS directory at
+explicit `bat` startup, and pass the resulting PATH to native programs; do not
+re-add it for child programs or nested `cmd`, and respect explicit PATH edits.
+If the native DOS path cannot be represented in Linux PATH, warn and continue;
+warning verbosity must eventually be configurable. A native-executable file
+is run natively even with an `.exe` extension; Windows-style extension and
+product dispatch apply to files without native execute permission.
+
+The prompt-session native PATH portion is implemented in the current step.
+The previous direct-program behavior and other invocation routes still need
+updating. Nested sessions, batch dispatch and product module loading remain
+incomplete. Select implementation steps by the existing priorities and
+dependencies.
+
+## User clarification: unrepresentable Linux names
+
+For a known individual native path that cannot be represented as a Windows
+path because a component contains `:`, warn and leave it untranslated until
+Windows/WSL and Wine behavior is researched. A valid mount can still provide
+a representable Windows name; `^` alone is not covered by this rule. Research
+possible 8.3 aliases such as `~1` without assuming they exist or work for WSL.
+This individual-path warning is specified but **not implemented yet**.
+
+## PATH separator experiment
+
+- `tests/environment.rs` records the Linux experiment: the path `a:b`
+  can be accessed directly, but literal, quoted, backslash-escaped and
+  caret-escaped colons do not make one native PATH entry for `/bin/sh` or
+  Rust's native program lookup. A symlink without a colon works in PATH.
+- `bash scripts/test-focused.sh --test environment` passed (21 tests).
+  Real Windows/WSL and Wine behavior for these names and escaping was not
+  tested. This experiment does not implement the session PATH changes above.
+
 ## Current step
+
+Pass the prompt session's startup DOS directory to native child PATH,
+`specifications/06-virtual-paths-and-environment/05-environment-import.md`
+and `specifications/06-virtual-paths-and-environment/06-native-process-boundary.md`.
+Status: **done for prompt-session native children on Linux**.
+
+- Scope: initialization and native children of a prompt session only. Do not
+  reinsert the DOS directory after a session PATH edit or deletion. Other
+  invocation forms and nested interpreters remain separate work.
+- Planned checks: `bash scripts/test-focused.sh --test environment --test
+  dos_directory --test session --test reference`; verify startup insertion,
+  inherited aliases and positions, missing and empty PATH, non-Unicode data,
+  PATH edits and deletion, and warning for an unrepresentable native DOS path.
+- Baseline: `bash scripts/test-focused.sh --test environment --test
+  dos_directory --test session --test reference` passed (48 passed, 1 ignored).
+- Red: `bash scripts/test-focused.sh --test environment --test dos_directory`
+  fails as expected: an absent inherited PATH is still absent in the child,
+  and a colon-containing DOS directory is not warned about. An initial run
+  exposed a nested test placement; it was corrected before this red run.
+- Attempt 1: retain the inherited native entries and absolute DOS aliases at
+  their original positions; add the DOS directory once when it is visible in
+  the session and no stable alias was inherited. Warn without printing the
+  directory when it cannot be represented in native PATH. A later PATH edit or
+  deletion uses the existing changed-PATH handling and does not restore DOS.
+- Verification after review: `bash scripts/test-focused.sh --test environment
+  --test dos_directory --test session --test reference --test terminal --test
+  invocation` passed (71 passed, 1 ignored). The recorded tests also execute a
+  native program found in DOS, then show it is no longer found after a PATH edit.
+- `timeout --kill-after=5s 120s cargo clippy --offline --locked --all-targets
+  -- -D warnings`, `timeout --kill-after=5s 120s cargo build --offline
+  --locked`, and `git diff --check` passed. The local debug binary was rebuilt.
+- `timeout --kill-after=5s 200s python3 scripts/test-pwsh-terminal.py` passed
+  all four real PowerShell terminal cases.
+- `timeout --kill-after=5s 120s cargo fmt --all -- --check` failed because the
+  repository does not conform to default rustfmt across many files, including
+  untouched `build.rs`; no repository-wide reformat was performed.
+- Windows/WSL and Wine were not tested. Direct `PROGRAM`, `-c`, `-k`, nested
+  sessions and native argument translation still do not implement the common
+  session-context contract. Next iteration: select one ready step under the
+  established priorities; do not assume those routes are already consistent.
+
+## Previous step: direct native programs
+
+Start a directly specified native program without changing its inherited
+environment, `specifications/03-launcher-and-processes/02-launch-interpreter.md`
+and `specifications/06-virtual-paths-and-environment/06-native-process-boundary.md`.
+Status: **done for the direct native-program route on Linux**.
+
+- Scope: the direct `PROGRAM [ARGS]...` route only; `-c`, `-k`, session
+  execution and native argument-path translation remain unchanged.
+- Planned checks: `bash scripts/test-focused.sh --test invocation --test
+  terminal --test environment --test dos_directory`; preserve missing and
+  unusual native environment variables, arguments, streams, child status and
+  terminal behavior.
+- Baseline: `bash scripts/test-focused.sh --test invocation --test terminal
+  --test environment --test dos_directory` passed (44 passed).
+- Red: the same runner failed the new direct-program regression (44 passed,
+  1 failed): `sh` removed an inherited native variable containing a dot.
+- Attempt 1: the runner passed the native-environment regression but failed
+  executable-text fallback when PATH did not contain `sh`; the fallback could
+  not start (45 passed, 1 failed).
+- Attempt 2: run native programs directly; when the OS rejects the executable
+  format, retain executable-text behavior through `/bin/sh`. Missing programs
+  and permission failures retain statuses 127 and 126 respectively.
+- Verification: `bash scripts/test-focused.sh --test invocation --test
+  terminal --test environment --test dos_directory` passed (46 passed),
+  including the final promoted files. `timeout --kill-after=5s 120s cargo
+  clippy --offline --all-targets -- -D warnings`, `timeout --kill-after=5s
+  120s cargo build --offline --locked`, `timeout --kill-after=5s 200s python3
+  scripts/test-pwsh-terminal.py` and `git diff --check` passed. PowerShell
+  worked directly, via `bat`, and via `bat > bash`; the debug binary was
+  rebuilt.
+- Review: unchanged native environment, including absent PATH and native names
+  unacceptable to `sh`, now reaches direct binaries; arguments, executable
+  text, start failures, signals and terminal restoration have bounded tests.
+  Executable-text fallback still inherits shell behavior.
+- Limitations: Linux only; macOS, Windows and ARM were not tested. `-c` and
+  `-k` still use `sh`; native argument-path translation remains unimplemented.
+- Next action: select the next ready small step using the documented priority
+  and dependencies, without automatically prioritizing newer specifications.
+
+## Previous step: ELF marker bounds
+
+Reject a `cmd.exe` whose marker lies outside its declared ELF section,
+`specifications/09-memory-packaging-and-compatibility/07-installation-layout.md`.
+Status: **done for the ELF marker bounds on Linux**.
+
+- Planned checks: `bash scripts/test-focused.sh --test dos_directory`; the
+  intact generated module remains recognizable, while a malformed candidate
+  whose marker bytes fall outside its section is skipped.
+- Baseline: `bash scripts/test-focused.sh --test dos_directory` passed
+  (5 passed).
+- Red: `bash scripts/test-focused.sh --test dos_directory` failed the new
+  regression because the malformed candidate was selected instead of the
+  intact one (5 passed, 1 failed).
+- Change: read the marker only within the section's declared file range.
+- Verification: `bash scripts/test-focused.sh --test dos_directory` passed
+  (6 passed); `timeout --kill-after=5s 120s cargo clippy --offline
+  --all-targets -- -D warnings`, `timeout --kill-after=5s 120s cargo build
+  --offline --locked`, and `git diff --check` passed. The host debug binary
+  was rebuilt.
+- Review: checked overflow and file bounds through the existing slice helper;
+  the regression also confirms the intact candidate is still selected.
+- Limitations: Linux only; this is not complete ELF validation or native
+  module loading. Windows, macOS and ARM were not tested.
+- Next action: select the next ready small step by the documented priority and
+  dependencies; do not automatically prioritize the latest specification.
+
+## Previous step: raw command syntax
+
+Retain raw command syntax as a prerequisite for native argument translation,
+`specifications/07-command-interpreter-and-batch/03-parser-and-expansion.md`
+and `specifications/06-virtual-paths-and-environment/06-native-process-boundary.md`.
+Status: **done for raw command retention on Linux**.
+
+- Planned checks: `bash scripts/test-focused.sh --test command_line --test
+  reference --test session --test environment`; retain quoted and unquoted
+  carets, redirection boundaries, operators, remarks and non-UTF-8 bytes while
+  keeping the existing interpreted command text and execution behavior.
+- Scope: record raw parsed syntax only; automatic native-path translation
+  remains disabled until its remaining prerequisites are implemented.
+- Baseline: `bash scripts/test-focused.sh --test command_line --test reference
+  --test session --test environment` passed (53 passed, one ignored).
+- Red: `bash scripts/test-focused.sh --test command_line --test reference
+  --test session --test environment` failed the new parser regression as
+  expected because raw command syntax is not retained.
+- Change: parsed commands retain their input syntax before caret removal,
+  excluding parsed redirections and carriage returns. Existing execution
+  continues to use the caret-processed command text.
+- Verification: `bash scripts/test-focused.sh --test command_line --test
+  reference --test session --test environment` passed (54 passed, one ignored);
+  `timeout 120 cargo clippy --offline --all-targets -- -D warnings` and
+  `git diff --check` passed.
+- Review: the retained bytes preserve quotes, continuation escapes, remarks
+  and non-UTF-8 data while omitting redirections; existing parsing and
+  execution checks remain unchanged.
+- Limitations: Linux only; `IF` is still ignored. Native argument translation
+  is not implemented and does not yet consume the retained syntax.
+- Next action: select the next ready step by the documented priority and
+  dependencies; do not automatically prioritize the latest specification.
+
+## Previous step: DOS path separator
+
+Construct session PATH when the DOS directory contains the native PATH
+separator, `specifications/06-virtual-paths-and-environment/05-environment-import.md`.
+Status: **done on Linux**.
+
+- Planned checks: `bash scripts/test-focused.sh --test dos_directory --test
+  environment --test session --test invocation`; a product directory containing
+  `:` mapped to a Windows drive, the unmapped warning case, original native
+  child PATH and existing DOS alias, empty and absent PATH regressions.
+- Baseline: `bash scripts/test-focused.sh --test dos_directory --test
+  environment --test session --test invocation` passed (53 passed, one ignored).
+- Red: `bash scripts/test-focused.sh --test dos_directory --test environment
+  --test session --test invocation` failed the new DOS regression as expected:
+  startup reported `path segment contains separator ':'`.
+- Change: build the session view directly from the inherited PATH and DOS
+  directory without joining the latter into a native list. Missing PATH stays
+  distinct from an empty PATH; omitted DOS aliases are counted once.
+- Verification: `bash scripts/test-focused.sh --test dos_directory --test
+  environment --test session --test invocation` passed (54 passed, one ignored);
+  `timeout 120 cargo clippy --offline --all-targets -- -D warnings` and
+  `git diff --check` passed.
+- Review: mapped and unmapped DOS paths containing `:`, absent and empty PATH,
+  visible and unrepresentable aliases, and unchanged native children are
+  covered. No other session or native PATH handling was changed.
+- User follow-up: WSL-style UNC path support is now required in
+  `specifications/06-virtual-paths-and-environment/03-virtual-path-resolution.md`;
+  it is not implemented, and Wine support is not verified.
+- Limitations: Linux only; `IF` remains ignored. WSL, Windows and Wine were
+  not tested. Tracking injected entries after a PATH edit remains open.
+- Next action: select the next ready small step from the specifications.
+
+## Previous step: command-form PATH
+
+Preserve the caller's native PATH for the temporary shell-based command forms,
+`specifications/06-virtual-paths-and-environment/06-native-process-boundary.md`.
+Status: **done for the temporary shell-based route on Linux**.
+
+- Planned checks: `bash scripts/test-focused.sh --test invocation --test
+  dos_directory --test environment --test session`; `-c`, `-k` and direct
+  programs receive the caller's PATH, including deliberate DOS entries and
+  non-Unicode bytes; DOS discovery is still verified through the session view.
+- Scope: remove the temporary native DOS injection only; implementing CMD
+  parsing for these forms and native launcher rediscovery remain separate work.
+- Baseline: `bash scripts/test-focused.sh --test invocation --test
+  dos_directory --test environment --test session` passed (52 passed, one
+  ignored).
+- Red: `bash scripts/test-focused.sh --test invocation --test dos_directory
+  --test environment --test session` failed the new invocation test as
+  expected: the temporary shell received an injected DOS prefix. The DOS
+  discovery tests passed after moving their checks to the session view.
+- Change: the temporary shell inherits the caller's environment without a
+  product-added DOS entry. Explicitly supplied DOS entries remain intact.
+  DOS-directory discovery tests now check the session PATH instead.
+- Verification: `bash scripts/test-focused.sh --test invocation --test
+  dos_directory --test environment --test session` passed (53 passed, one
+  ignored); `timeout 120 cargo clippy --offline --all-targets -- -D warnings`
+  and `git diff --check` passed.
+- Review: the change removes the override rather than reconstructing native
+  bytes; shell search, direct commands, `-k` continuation, DOS discovery and
+  session PATH regressions passed.
+- Limitations: Linux only; `IF` remains ignored. The temporary shell can itself
+  initialize an absent PATH, and CMD parsing for these forms is not implemented.
+  Distinguishing automatically injected entries after a session PATH edit and
+  native `bat` rediscovery remain open.
+- Next action: select the next ready small step from the specifications.
+
+## Previous step: unchanged prompt-session PATH
+
+Preserve the caller's unchanged native PATH for programs started from a
+session, `specifications/06-virtual-paths-and-environment/05-environment-import.md`
+and `specifications/06-virtual-paths-and-environment/06-native-process-boundary.md`.
+Status: **done for unchanged prompt-session PATH on Linux**.
+
+- Planned checks: `bash scripts/test-focused.sh --test environment --test session
+  --test invocation`; inherited PATH unchanged with omitted entries, DOS aliases,
+  relative entries, empty and absent PATH, and case-distinct native variable
+  names; explicitly changed PATH and existing session behavior remain covered.
+- Scope: the interactive session's unchanged native PATH only; changed PATH
+  and the separate `-c`/`-k` shell route remain outside this step.
+- Baseline: `bash scripts/test-focused.sh --test environment --test session
+  --test invocation` passed (47 passed, one ignored).
+- Red: `bash scripts/test-focused.sh --test environment --test session
+  --test invocation` failed four environment tests as expected: native PATH
+  incorrectly included the injected DOS directory or existed when absent.
+- Change: keep the injected DOS directory only in the session view and inherit
+  the caller's native environment unchanged until PATH is explicitly changed.
+  Corrected earlier tests that expected the injected directory in native PATH.
+- Verification: `bash scripts/test-focused.sh --test environment --test session
+  --test invocation` passed (48 passed, one ignored); `timeout 120 cargo clippy
+  --offline --all-targets -- -D warnings` and `git diff --check` passed.
+- Review: unchanged PATH preserves original bytes and case-distinct names by
+  inheriting them directly; explicitly setting PATH still replaces matching
+  native names and uses the existing conversion and diagnostics.
+- Limitations: Linux only; the `IF` test remains ignored. The shell-based
+  `-c`/`-k` route still injects DOS into native PATH; handling automatically
+  injected entries after a session PATH edit and native `bat` rediscovery also
+  remain open.
+- Next action: select the next ready small step, taking the outstanding native
+  process-boundary requirements into account.
+
+## Previous step: non-directory PATH entries
+
+Continue program search past a PATH entry that is not a directory,
+`specifications/07-command-interpreter-and-batch/07-program-resolution.md`.
+Status: **done**.
+
+- Planned checks: `bash scripts/test-focused.sh --test environment --test session
+  --test invocation`; a non-directory PATH entry before a working executable,
+  explicit-path errors, case-collision errors and existing search regressions.
+- Baseline: `bash scripts/test-focused.sh --test environment --test session
+  --test invocation` passed (46 passed, one ignored).
+- Regression: `bash scripts/test-focused.sh --test environment
+  non_directory_path_entries_do_not_hide_later_programs` failed as expected:
+  searching stopped at `Not a directory (os error 20)` instead of running the
+  later program.
+- Change: bare-name search skips `NotADirectory` I/O errors, while explicit
+  paths, ambiguous names and other I/O failures remain errors. The test covers
+  regular files, symlinks to files, explicit paths and later case collisions.
+- Verification: `bash scripts/test-focused.sh --test environment --test session
+  --test invocation` passed (47 passed, one ignored); `timeout 120 cargo clippy
+  --offline --all-targets -- -D warnings` and `git diff --check` passed.
+- Review: the exception is limited to an impossible file-as-directory search
+  candidate and does not change shared path lookup or native child PATH.
+- Limitations: verified on Linux only; the ignored `IF` test remains unimplemented.
+- Next action: select the next ready small step from the specifications.
+
+## Previous step: changed general path lists
+
+Translate changed general path lists for native children,
+`specifications/06-virtual-paths-and-environment/05-environment-import.md`.
+Status: **done** for changed general path lists on Linux.
+
+- Planned checks: `bash scripts/test-focused.sh --test environment --test session
+  --test invocation`; mixed native and Windows paths, unmapped entries,
+  ambiguous separators, empty/relative entries, case collisions and PATH
+  regressions; linter.
+- Baseline: `bash scripts/test-focused.sh --test environment --test session
+  --test invocation` passed (44 passed, one ignored).
+- Red: the same runner failed only the two new changed-list regressions:
+  native children received the session's Windows-form list and collisions in
+  translatable lists were not checked.
+- Lists containing only absolute Windows or Linux paths are translated in
+  order. Unrepresentable native separators preserve the whole original value
+  without warning; invalid lists and non-Unicode data are also untouched.
+  Case collisions in translatable lists fail without exposing values. PATH
+  retains its separate behavior.
+- Final `bash scripts/test-focused.sh --test environment --test session --test
+  invocation`: 46 passed, one ignored (unimplemented IF), including round-trip,
+  mixed paths, unmapped entries, native mount names with colons and collision
+  cases in either order. `timeout 120 cargo clippy --offline --all-targets
+  -- -D warnings` and `git diff --check` passed.
+- Only Linux was tested. The broader environment-import and program-resolution
+  acceptance work is not complete.
+- Next: select the next ready environment-import or program-resolution step.
+
+## Previous step: imported path lists
+
+Import native path lists in arbitrary environment variables,
+`specifications/06-virtual-paths-and-environment/05-environment-import.md`.
+Status: **done** for imported path lists on Linux.
+
+- Planned checks: `bash scripts/test-focused.sh --test environment --test session
+  --test invocation`; mapped and unmapped list entries, opaque and ambiguous
+  values, unchanged native-child values, and PATH regressions; linter.
+- Baseline: `bash scripts/test-focused.sh --test environment --test session
+  --test invocation` passed (43 passed, one ignored).
+- Red: the same runner failed only
+  `imported_path_lists_are_shown_without_changing_native_values`: the
+  session showed the unconverted Linux list.
+- Lists consisting entirely of absolute native paths are translated in order.
+  Unmapped and dot-component entries remain as-is; lists with mixed or empty
+  entries, non-Unicode data, or ambiguous semicolons are preserved. Unchanged
+  native children still receive the original bytes. PATH remains separate.
+- Final `bash scripts/test-focused.sh --test environment --test session --test
+  invocation`: 44 passed, one ignored (unimplemented IF). Cases include nested
+  mounts, URLs, unmapped entries, trailing separators and semicolon-bearing
+  mount names. `timeout 120 cargo clippy --offline --all-targets -- -D warnings`
+  and `git diff --check` passed.
+- Only Linux was tested. Changed general path lists are not yet translated
+  back for native children.
+- Next: implement and test reverse translation of changed general path lists.
+
+## Previous step: changed individual path values
+
+Translate individual changed Windows path values for native children,
+`specifications/06-virtual-paths-and-environment/05-environment-import.md`.
+Status: **done** for individual changed path values on Linux.
+
+- Planned checks: `bash scripts/test-focused.sh --test environment --test session
+  --test invocation`; session-created USERPROFILE, changed unknown variables,
+  unchanged and unmapped values, case collisions and native PATH regressions.
+- Baseline: `bash scripts/test-focused.sh --test environment --test session
+  --test invocation` passed (41 passed, one ignored).
+- Red: the same runner failed only the two new changed-path regressions:
+  native children received Windows paths, and an ambiguous case collision
+  did not stop the child.
+- Changed absolute drive-rooted values, including USERPROFILE, now reach
+  native children in Linux form; the session value stays unchanged. Unmapped,
+  relative, non-Unicode and dot-component values remain untouched. Existing
+  names use case-insensitive lookup: exact matches win and ambiguity prevents
+  child startup without exposing the environment value. PATH keeps its
+  dedicated conversion. Environment translation was extracted from session
+  state after review.
+- Final `bash scripts/test-focused.sh --test environment --test session --test
+  invocation`: 43 passed, one ignored (unimplemented IF), including overlapping
+  mounts and exact-case collisions. `timeout 120 cargo clippy --offline
+  --all-targets -- -D warnings` and `git diff --check` passed.
+- Only Linux was tested. General path lists are not implemented yet.
+- Next: implement and test the specified heuristic for imported path lists.
+
+## Previous step: individual imported path values
+
+Import individual absolute Linux path values in arbitrary environment
+variables, `specifications/06-virtual-paths-and-environment/05-environment-import.md`.
+Status: **done** for individual imported path values on Linux.
+
+- Planned checks: `bash scripts/test-focused.sh --test environment --test session
+  --test invocation`; unknown variables, HOME, unchanged native child values,
+  paths that cannot be mapped, and non-path values; linter.
+- Baseline: `bash scripts/test-focused.sh --test environment --test session
+  --test invocation` passed (40 passed, one ignored).
+- Red: the same runner failed only
+  `individual_environment_paths_are_shown_but_native_values_are_preserved`:
+  HOME and an unknown variable remained in Linux form in the session.
+- Absolute, representable individual values now use the mount table for the
+  session, without changing native values inherited by children. Unmapped,
+  opaque and non-Unicode values remain unchanged without warnings. Symlinks
+  are not followed; trailing separators are kept. Dot components are left
+  unchanged to avoid changing directory and symlink semantics.
+- Review added a dot-component regression, which failed before its fix. Final
+  `bash scripts/test-focused.sh --test environment --test session --test
+  invocation`: 41 passed, one ignored (unimplemented IF). `timeout 120 cargo
+  clippy --offline --all-targets -- -D warnings` and `git diff --check` passed.
+- Only Linux was tested. General path lists and translation of changed
+  non-PATH values for native children are not implemented yet.
+- Next: implement and test reverse translation of individual changed path
+  values, including the session-created `USERPROFILE`, before path lists.
+
+## Previous step: unrepresentable DOS PATH aliases
+
+DOS directory represented only by an unrepresentable native PATH alias,
+`specifications/06-virtual-paths-and-environment/05-environment-import.md`.
+Status: **done** for startup PATH import on Linux.
+
+- Planned checks: `bash scripts/test-focused.sh --test environment --test session
+  --test invocation`; an absolute symlink whose name contains a semicolon,
+  native-child PATH preservation and a visible-alias boundary case; linter.
+- Baseline: `bash scripts/test-focused.sh --test environment --test session
+  --test invocation` passed (39 passed, one ignored).
+- Red: the same runner failed only `unrepresentable_dos_alias_keeps_dos_visible_without_changing_native_path`:
+  the session PATH omitted DOS while the native child retained the alias.
+- When no representable absolute PATH entry resolves to DOS, prepend its own
+  translated path if available; keep the native child PATH unchanged. Tests
+  cover semicolons, unmapped aliases, an additional visible alias and warnings.
+- Final `bash scripts/test-focused.sh --test environment --test session --test
+  invocation`: 40 passed, one ignored (unimplemented IF). `timeout 120 cargo
+  clippy --offline --all-targets -- -D warnings` and `git diff --check` passed.
+- `timeout 120 cargo fmt --all -- --check` failed with formatting differences
+  throughout the repository, including unchanged files; no repository-wide
+  reformat was performed. Only Linux was tested; other platforms remain untested.
+- Next: select the next ready environment-import or program-resolution step.
+
+## Previous step: absolute DOS PATH aliases
 
 DOS directory already present through an absolute symlinked PATH entry,
 `specifications/06-virtual-paths-and-environment/05-environment-import.md`.
@@ -352,8 +796,8 @@ Done:
   `06-virtual-paths-and-environment/05-environment-import.md`, with the
   translation of a native path through the mount table that it needs
   (`MountTable::windows_path`). Checked by `tests/mappings.rs` and
-  `tests/session.rs`. `-c`, `-k` and `PROGRAM` still use `sh` and do not get
-  them. Symbolic links in the home directory are not resolved.
+  `tests/session.rs`. `-c`, `-k` and top-level `PROGRAM` do not yet get them.
+  Symbolic links in the home directory are not resolved.
 
 - The mount table of a new session
   (`06-virtual-paths-and-environment/01-mapping-initialization.md`): `/` on
@@ -413,7 +857,7 @@ Mount limitations:
 - Loading the files from their real places is not covered by a test.
 - A `bat` started inside a session does not get the `-m` of the outer one.
 
-Prompt limitations (`-c`, `-k` and `PROGRAM` still use `sh`):
+Prompt limitations (`-c` and `-k` still use `sh`):
 
 - A pipe forks `bat`, where `cmd.exe` starts `cmd /S /D /c` for each part and
   so parses it a second time. That second parsing is not imitated.

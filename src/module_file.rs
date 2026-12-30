@@ -67,7 +67,8 @@ impl SymbolTable<'_> {
     fn data(&self, symbol: &Symbol, length: usize) -> Option<&[u8]> {
         let section = section(self.file, usize::from(symbol.section))?;
         let within = usize::try_from(symbol.address.checked_sub(section.address)?).ok()?;
-        slice(self.file, section.offset.checked_add(within)?, length)
+        let contents = slice(self.file, section.offset, section.size)?;
+        slice(contents, within, length)
     }
 }
 

@@ -73,6 +73,11 @@ pub fn is_executable(file: &Path) -> bool {
     unsafe { libc::faccessat(libc::AT_FDCWD, path.as_ptr(), libc::X_OK, libc::AT_EACCESS) == 0 }
 }
 
+/// Whether the OS did not recognize the executable format.
+pub fn needs_shell(error: &io::Error) -> bool {
+    error.raw_os_error() == Some(libc::ENOEXEC)
+}
+
 /// What a program sees as the name it was started with.
 pub fn set_program_name(command: &mut Command, name: &OsStr) {
     command.arg0(name);

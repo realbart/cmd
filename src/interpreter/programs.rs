@@ -7,6 +7,7 @@ use crate::drives::PathError;
 use crate::platform;
 use crate::search_path;
 use crate::virtual_path::split_drive;
+use std::io;
 use std::path::PathBuf;
 
 pub enum Missing {
@@ -37,6 +38,10 @@ pub fn find(session: &Session, name: &[u8]) -> Result<PathBuf, Missing> {
     for candidate in candidates {
         let file = match session.drives.native(&candidate) {
             Ok(file) => file,
+            // A file cannot contain a program, so it cannot hide a later entry.
+            Err(PathError::Io(error)) if !is_path && error.kind() == io::ErrorKind::NotADirectory => {
+                continue
+            }
             Err(error @ (PathError::Ambiguous(_) | PathError::Io(_))) => {
                 return Err(Missing::Path(error))
             }

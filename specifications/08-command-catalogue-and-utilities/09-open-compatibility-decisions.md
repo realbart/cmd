@@ -46,9 +46,15 @@ below are decision leads, not a support inventory.
    internal commands remain product implementations. Delegation can change
    output, version, permissions and filesystem behavior.
 9. **Windows devices and names:** `CON`, `NUL`, reserved names, trailing
-   dots/spaces, symlinks, UNC paths and per-drive working directories differ
-   across systems. Decide which are emulated and how unrepresentable or
-   ambiguous names fail; never silently redirect to a different file.
+   dots/spaces, UNC paths and per-drive working directories differ across
+   systems. Decide which are emulated and how unrepresentable or ambiguous
+   names fail; never silently redirect to a different file. The Linux link
+   mapping and its persistent metadata are specified under
+   [filesystem compatibility](../06-virtual-paths-and-environment/04-filesystem-compatibility.md#linux-links-in-the-windows-view);
+   command-specific behavior and virtual-volume identity still need evidence.
+   The required WSL-path support is described under
+   [virtual path resolution](../06-virtual-paths-and-environment/03-virtual-path-resolution.md#wsl-paths-and-unc-names);
+   its configuration and general UNC behavior remain open.
 10. **Real executables:** Decide how Windows `.exe` and `.com` binaries
     encountered on Linux/macOS are handled. Proposal: do not claim native
     execution; report a clear error unless an explicitly configured
