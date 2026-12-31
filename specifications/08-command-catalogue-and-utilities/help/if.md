@@ -27,7 +27,12 @@ Implementation currently covers `left==right` with a required parenthesised
 command block, optional parenthesised `ELSE`, multiline blocks, the `/I`
 modifier, `NOT` inversion, `ERRORLEVEL n` with the modern `status >= n` rule
 and `EXIST` for an ordinary quoted or unquoted path through virtual-drive
-lookup. Wildcards, device rules and other forms above remain unsupported.
+lookup. `DEFINED name` uses the session's case-insensitive variable lookup,
+including dynamic and imported empty values. `LSS`, `LEQ`, `EQU`, `NEQ`, `GTR` and `GEQ` compare
+unquoted decimal or hexadecimal operands numerically when both parse, and
+otherwise compare their byte strings. `CMDEXTVERSION n` compares its threshold
+with the interpreter's fixed command-extension version 2. Wildcards, device
+rules and extension toggling remain unsupported.
 
 **Acceptance:** Bounded batch tests cover each condition, `NOT`, true and
 false branches, error-level thresholds, missing files and malformed syntax.

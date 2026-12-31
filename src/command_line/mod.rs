@@ -18,7 +18,7 @@ pub fn without_echo_suppression(mut text: &[u8]) -> &[u8] {
 }
 
 /// One parsed command line.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum Node {
     Command(Command),
     /// A condition and its parenthesised true and optional false blocks.
@@ -27,6 +27,12 @@ pub enum Node {
         negate: bool,
         when_true: Box<Node>,
         when_false: Option<Box<Node>>,
+    },
+    /// A command-line loop over literal items.
+    For {
+        variable: u8,
+        items: ForItems,
+        body: Box<Node>,
     },
     /// A command block between parentheses.
     Group {
@@ -43,7 +49,35 @@ pub enum Node {
     Sequence(Vec<Node>),
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
+pub enum ForItems {
+    Literal(Vec<Vec<u8>>),
+    Range {
+        start: i128,
+        step: i128,
+        end: i128,
+    },
+    Directories(Vec<u8>),
+    Recursive {
+        root: Vec<u8>,
+        pattern: Vec<u8>,
+    },
+    File {
+        path: Vec<u8>,
+        tokens: ForTokens,
+        delimiters: Vec<u8>,
+        skip: usize,
+        eol: u8,
+    },
+}
+
+#[derive(Clone, Debug)]
+pub enum ForTokens {
+    Indices(Vec<usize>),
+    All,
+}
+
+#[derive(Clone, Debug)]
 pub enum IfCondition {
     Equal {
         left: Vec<u8>,
@@ -52,9 +86,26 @@ pub enum IfCondition {
     },
     ErrorLevel(i32),
     Exists(Vec<u8>),
+    Defined(Vec<u8>),
+    CmdExtVersion(i32),
+    Compare {
+        left: Vec<u8>,
+        right: Vec<u8>,
+        operator: Comparison,
+    },
 }
 
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug)]
+pub enum Comparison {
+    Equal,
+    NotEqual,
+    Less,
+    LessOrEqual,
+    Greater,
+    GreaterOrEqual,
+}
+
+#[derive(Clone, Debug)]
 pub struct Command {
     /// The command and its arguments, with escaping carets and redirections removed.
     pub text: Vec<u8>,
@@ -64,21 +115,21 @@ pub struct Command {
     pub redirections: Vec<Redirection>,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Redirection {
     pub handle: u8,
     pub kind: RedirectionKind,
     pub target: Target,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug)]
 pub enum RedirectionKind {
     Input,
     Output,
     Append,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum Target {
     /// A file name as written, quotes included.
     File(Vec<u8>),

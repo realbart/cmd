@@ -1,7 +1,7 @@
 //! The structure of a command line, as modern `cmd.exe` reads it.
 
 use bat::command_line::{
-    parse, IfCondition, Node, ParseError, Redirection, RedirectionKind, Target,
+    parse, ForItems, ForTokens, IfCondition, Node, ParseError, Redirection, RedirectionKind, Target,
 };
 
 fn text(bytes: &[u8]) -> String {
@@ -35,6 +35,58 @@ fn shape(node: &Node) -> String {
         Node::Command(command) => {
             format!("[{}]{}", text(&command.text), redirections(&command.redirections))
         }
+        Node::For {
+            variable,
+            items,
+            body,
+        } => {
+            let items = match items {
+                ForItems::Literal(items) => items
+                    .iter()
+                    .map(|item| format!("[{}]", text(item)))
+                    .collect::<Vec<_>>()
+                    .join(" "),
+                ForItems::Range { start, step, end } => format!("/l [{start},{step},{end}]"),
+                ForItems::Directories(pattern) => format!("/d [{}]", text(pattern)),
+                ForItems::Recursive { root, pattern } => {
+                    format!("/r [{}] [{}]", text(root), text(pattern))
+                }
+                ForItems::File {
+                    path,
+                    tokens,
+                    delimiters,
+                    skip,
+                    eol,
+                } => {
+                    let tokens = match tokens {
+                        ForTokens::All => "*".to_owned(),
+                        ForTokens::Indices(tokens) => tokens
+                            .iter()
+                            .map(usize::to_string)
+                            .collect::<Vec<_>>()
+                            .join(","),
+                    };
+                    let skip = if *skip == 0 {
+                        String::new()
+                    } else {
+                        format!(" skip={skip}")
+                    };
+                    let eol = if *eol == b';' {
+                        String::new()
+                    } else {
+                        format!(" eol={}", char::from(*eol))
+                    };
+                    format!(
+                        "{} [{}] [{}] [{}]{skip}{eol}",
+                        "/f",
+                        tokens,
+                        text(delimiters).replace(' ', "_"),
+                        text(path)
+                    )
+                }
+            };
+            format!("(for {} {} {})", char::from(*variable), items, shape(body))
+        }
         Node::If {
             condition,
             negate,
@@ -55,6 +107,25 @@ fn shape(node: &Node) -> String {
                 ),
                 IfCondition::ErrorLevel(level) => format!("[errorlevel {level}]"),
                 IfCondition::Exists(path) => format!("[exist {}]", text(path)),
+                IfCondition::Defined(name) => format!("[defined {}]", text(name)),
+                IfCondition::CmdExtVersion(version) => {
+                    format!("[cmdextversion {version}]")
+                }
+                IfCondition::Compare {
+                    left,
+                    right,
+                    operator,
+                } => {
+                    let operator = match operator {
+                        bat::command_line::Comparison::Equal => "equ",
+                        bat::command_line::Comparison::NotEqual => "neq",
+                        bat::command_line::Comparison::Less => "lss",
+                        bat::command_line::Comparison::LessOrEqual => "leq",
+                        bat::command_line::Comparison::Greater => "gtr",
+                        bat::command_line::Comparison::GreaterOrEqual => "geq",
+                    };
+                    format!("[{} {operator} {}]", text(left), text(right))
+                }
             };
             let negation = if *negate { "not " } else { "" };
             format!(
@@ -204,7 +275,123 @@ fn if_has_parenthesised_true_and_false_blocks() {
             "if exist \"some file\" (echo yes)",
             "(if [exist \"some file\"] (group [echo yes]) )",
         ),
+        (
+            "if defined PATH (echo yes)",
+            "(if [defined PATH] (group [echo yes]) )",
+        ),
+        (
+            "if 2 lss 10 (echo yes)",
+            "(if [2 lss 10] (group [echo yes]) )",
+        ),
+        (
+            "if 0x10 equ 16 (echo yes)",
+            "(if [0x10 equ 16] (group [echo yes]) )",
+        ),
+        (
+            "if 2 neq 3 (echo yes)",
+            "(if [2 neq 3] (group [echo yes]) )",
+        ),
+        (
+            "if 2 leq 10 (echo yes)",
+            "(if [2 leq 10] (group [echo yes]) )",
+        ),
+        (
+            "if 10 gtr 2 (echo yes)",
+            "(if [10 gtr 2] (group [echo yes]) )",
+        ),
+        (
+            "if 10 geq 10 (echo yes)",
+            "(if [10 geq 10] (group [echo yes]) )",
+        ),
+        (
+            "if cmdextversion 2 (echo yes)",
+            "(if [cmdextversion 2] (group [echo yes]) )",
+        ),
     ]);
+}
+
+#[test]
+fn simple_for_has_a_variable_set_and_body() {
+    check(&[(
+        "for %i in (a,b;c d) do echo %i",
+        "(for i [a] [b] [c] [d] [echo %i])",
+    )]);
+}
+
+#[test]
+fn for_body_can_be_a_sequence() {
+    check(&[(
+        "for %i in (a b) do echo %i& echo z",
+        "(for i [a] [b] (& [echo %i] [echo z]))",
+    )]);
+}
+
+#[test]
+fn for_l_has_a_numeric_sequence() {
+    check(&[(
+        "for /l %i in (1,2,5) do echo %i",
+        "(for i /l [1,2,5] [echo %i])",
+    )]);
+}
+
+#[test]
+fn for_l_rejects_a_zero_step() {
+    check_error(
+        ParseError::MissingCommand,
+        &["for /l %i in (1,0,3) do echo %i"],
+    );
+}
+
+#[test]
+fn for_d_has_a_directory_pattern() {
+    check(&[(
+        "for /d %i in (d\\*) do echo %i",
+        "(for i /d [d\\*] [echo %i])",
+    )]);
+}
+
+#[test]
+fn for_r_has_a_root_and_file_pattern() {
+    check(&[(
+        "for /r d %i in (*.txt) do echo %i",
+        "(for i /r [d] [*.txt] [echo %i])",
+    )]);
+}
+
+#[test]
+fn for_f_has_options_and_a_file() {
+    check(&[(
+        "for /f \"tokens=1,2 delims=,\" %i in (lines.txt) do echo %i %j",
+        "(for i /f [1,2] [,] [lines.txt] [echo %i %j])",
+    )]);
+}
+
+#[test]
+fn for_f_has_a_skip_count() {
+    check(&[(
+        "for /f \"skip=2 tokens=1\" %i in (lines.txt) do echo %i",
+        "(for i /f [1] [_\t] [lines.txt] skip=2 [echo %i])",
+    )]);
+}
+
+#[test]
+fn for_f_has_an_eol_character() {
+    check(&[(
+        "for /f \"eol=b tokens=*\" %i in (lines.txt) do echo %i",
+        "(for i /f [*] [_\t] [lines.txt] eol=b [echo %i])",
+    )]);
+}
+
+#[test]
+fn for_f_expands_token_ranges() {
+    check(&[(
+        "for /f \"tokens=1-3,5\" %i in (lines.txt) do echo %i",
+        "(for i /f [1,2,3,5] [_\t] [lines.txt] [echo %i])",
+    )]);
+    check_error(
+        ParseError::MissingCommand,
+        &["for /f \"tokens=3-1\" %i in (lines.txt) do echo %i"],
+    );
 }
 
 #[test]

@@ -93,6 +93,11 @@ impl Drives {
         self.find(typed).map(|(native, _)| native)
     }
 
+    /// The full Windows path for an existing or createable path as typed.
+    pub fn shown(&self, typed: &str) -> Result<String, PathError> {
+        self.find(typed).map(|(_, path)| path.to_string())
+    }
+
     /// `CD`: sets the directory of the drive in `typed`, and with `switch` also
     /// makes that drive the current one.
     pub fn change_directory(&mut self, typed: &str, switch: bool) -> Result<(), PathError> {

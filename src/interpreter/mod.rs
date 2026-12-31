@@ -3,10 +3,18 @@
 
 mod batch;
 mod builtins;
+mod call;
+mod cd;
 mod command_text;
+mod echo;
+mod endlocal;
 mod environment;
 mod execute;
+mod r#exit;
 mod external;
+mod r#for;
+mod goto;
+mod r#if;
 mod paths;
 mod labels;
 mod pipeline;
@@ -17,8 +25,12 @@ mod reader;
 mod scope;
 mod redirection;
 mod repl;
+mod rem;
 mod session;
+mod set;
+mod setlocal;
 mod settings;
+mod shift;
 
 pub use settings::Settings;
 
@@ -28,6 +40,7 @@ use std::io;
 use std::path::PathBuf;
 
 const PATH_VARIABLE: &str = "PATH";
+const COMMAND_EXTENSION_VERSION: i32 = 2;
 const SHELL: &str = "sh";
 const SHELL_EXECUTABLE: &str = "/bin/sh";
 /// Runs command text and exits.

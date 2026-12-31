@@ -286,7 +286,7 @@ Still open, to be taken up with the work that needs them:
 
 - Selected specification:
   `specifications/07-command-interpreter-and-batch/04-batch-and-flow-control.md`
-  ("missing/duplicate labels", "conditional flow"). Status: **in progress**.
+  ("missing/duplicate labels", "conditional flow").   Status: **done on Linux**.
 - Scope (one small step): lines `:label` are skipped when run; `GOTO label`
   and `GOTO :EOF` in the running batch file (the rest of the line stops, the
   next line is the one after the label; `:EOF` ends the batch and keeps the
@@ -318,7 +318,7 @@ Still open, to be taken up with the work that needs them:
 
 - Selected specification:
   `specifications/07-command-interpreter-and-batch/04-batch-and-flow-control.md`
-  ("parameters beyond nine, SHIFT"). Status: **in progress**.
+  ("parameters beyond nine, SHIFT").   Status: **done on Linux**.
 - Scope (one small step): `SHIFT` and `SHIFT /n` (n = 0-9) change `%0`-`%9`
   of the running batch file; `%*` stays as it was (to be confirmed by wine).
   The parameters move from the call of `read_and_run` into the session, as
@@ -368,7 +368,7 @@ Still open, to be taken up with the work that needs them:
 ### Resumption: state writes after boot-directory replacement
 
 - Selected specification: `specifications/04-shared-state/01-state-files.md`.
-  Status: **in progress**. A directory can be replaced after lock validation,
+  Status: **done on Linux**. A directory can be replaced after lock validation,
   including during an update callback or immediately before its rename.
 - Scope: keep state-file operations associated with the existing pinned boot
   directory rather than resolving the replaceable directory pathname again.
@@ -429,7 +429,7 @@ Still open, to be taken up with the work that needs them:
 ### Resumption: directory permission replacement race
 
 - Selected specification: `specifications/04-shared-state/01-state-files.md`.
-  Status: **in progress**. `private_directory` checks a path and later changes
+  Status: **done on Linux**. `private_directory` checks a path and later changes
   permissions by resolving it again, so a replacement symlink can change an
   unrelated directory's permissions.
 - Scope: use a Linux-only, test-owned syscall interposer in a bounded subprocess
@@ -489,7 +489,7 @@ Still open, to be taken up with the work that needs them:
 ### Resumption: replaced state directory
 
 - Selected specification: `specifications/04-shared-state/01-state-files.md`.
-  Status: **in progress**. A previously opened store can follow a substituted
+  Status: **done on Linux**. A previously opened store can follow a substituted
   boot directory even when the original lock inode is moved into the
   replacement; lock identity alone does not establish directory identity.
 - Scope: pin the validated boot directory while a store exists and reject a
@@ -1221,6 +1221,691 @@ Status: **done on Linux**.
   and unparenthesised command bodies remain unsupported.
 - Next action: select `IF DEFINED` or an independent documented `FOR`
   increment in a fresh iteration.
+
+## Current item: `IF DEFINED` variable blocks
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/if.md` and
+`specifications/07-command-interpreter-and-batch/04-batch-and-flow-control.md`.
+Status: **done on Linux**.
+
+- Windows 11 evidence: an inherited or set variable makes `IF DEFINED name`
+  true, an undefined name makes it false, and `NOT DEFINED` inverts the result.
+- Scope: add `DEFINED name` only to the existing parenthesised `IF` block
+  syntax. Variable names are case-insensitive through `Variables`; dynamically
+  supplied `%ERRORLEVEL%` counts as defined. Do not add comparison operators or
+  unparenthesised command bodies.
+- Planned checks: baseline parser/session/reference suites; extend the focused
+  session and parser cases and verify the expected red test; implement the
+  parsed condition and rerun the same bounded runner plus clippy.
+- Next action: establish the baseline, then add focused true/false,
+  case-insensitive and dynamic-variable cases.
+- Baseline:
+  `timeout --kill-after=5s 180s bash scripts/test-focused.sh --test session
+  --test command_line --test reference --test invocation` passed: command_line
+  15/15, invocation 42/42, reference 10 passed plus 3 ignored, session 23/23.
+- Red:
+  `timeout --kill-after=5s 120s cargo test --offline --locked --test session
+  if_defined_checks_static_and_dynamic_variables -- --exact` failed because
+  every `DEFINED` line was rejected as unsupported syntax.
+- Fix: add a `Defined` condition variant, parse the variable name after the
+  whole-word keyword and evaluate it with `Variables::get`. `NOT` continues
+  to invert the common condition result.
+- Green:
+  the focused test passed on the first implementation attempt. The same
+  bounded regression runner passed command_line 15/15, invocation 42/42,
+  reference 10 plus 3 ignored, and session 24/24.
+  `cargo clippy --offline --locked --all-targets` completed with the existing
+  `src/module_file.rs:54` warning. `git diff --check` passed.
+- Review: the existing inherited-empty-variable test now also proves that an
+  imported empty value is defined, and becomes undefined after `SET name=`.
+- Limits: no external research or emulator was used; the behavior follows the
+  recorded Windows 11 evidence. Comparison operators and unparenthesised
+  command bodies remain unsupported.
+- Next action: choose a documented numeric comparison or an independent `FOR`
+  increment in a fresh iteration.
+
+## Current item: `IF LSS` comparison blocks
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/if.md` and
+`specifications/07-command-interpreter-and-batch/10-windows-11-observations.md`.
+Status: **done on Linux**.
+
+- Windows 11 evidence: `2 lss 10` is true, `10 lss 9` is false,
+  `"2" lss "10"` is a string comparison and false, while `a lss b` is true.
+- Scope: implement only `LSS` in the existing parenthesised block syntax.
+  Unquoted decimal or `0x` operands compare as integers when both parse;
+  otherwise operands compare as bytes. Do not add `EQU`, `NEQ`, `LEQ`, `GTR`
+  or `GEQ`.
+- Planned checks: baseline the parser/session/reference suites; add focused
+  numeric, quoted and string cases and verify the red test; implement a parsed
+  `Less` condition; rerun the same bounded runner and clippy.
+- Next action: establish the baseline, then add the focused parser and session
+  cases.
+- Baseline:
+  `timeout --kill-after=5s 180s bash scripts/test-focused.sh --test session
+  --test command_line --test reference --test invocation` passed: command_line
+  15/15, invocation 42/42, reference 10 passed plus 3 ignored, session 24/24.
+- Red:
+  `timeout --kill-after=5s 120s cargo test --offline --locked --test session
+  if_lss_compares_numbers_as_numbers_and_other_values_as_strings -- --exact`
+  failed because all four `LSS` lines were rejected as syntax errors.
+- Fix: parse a whole-word, case-insensitive `LSS` into a `Less` condition.
+  Two unquoted decimal or `0x` operands compare as integers when both parse;
+  otherwise the original byte strings compare lexically, preserving quoted
+  operands as strings.
+- Green:
+  the focused test passed on the first implementation attempt. The bounded
+  regression runner then passed command_line 15/15, invocation 42/42,
+  reference 10 plus 3 ignored, and session 25/25.
+  `cargo clippy --offline --locked --all-targets` completed with the existing
+  `src/module_file.rs:54` warning. `git diff --check` passed.
+- Review: keyword detection requires whitespace boundaries, preventing
+  accidental `LSS` matches inside operands; numeric and string fallbacks share
+  one condition evaluator.
+- Limits: no external research or emulator was used; the behavior follows the
+  four recorded Windows 11 cases. Numeric overflow boundaries and all other
+  comparison operators remain unverified or unsupported.
+- Next action: select another single comparison operator or an independent
+  `FOR` increment in a fresh iteration.
+
+## Current item: `IF EQU` comparison blocks
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/if.md` and
+`specifications/07-command-interpreter-and-batch/10-windows-11-observations.md`.
+Status: **done on Linux**.
+
+- Windows 11 evidence: `0x10 equ 16` is true; numeric comparison applies when
+  both operands parse as numbers, otherwise comparison is lexical.
+- Scope: implement only `EQU` with the same existing parenthesised block and
+  numeric/string distinction as `LSS`. Keep `NEQ`, `LEQ`, `GTR` and `GEQ`
+  unsupported.
+- Planned checks: baseline the bounded parser/session/reference suites; add a
+  focused session case and parser shape, verify the red test, implement and
+  rerun the same runner plus clippy.
+- Next action: establish the baseline, then add true hex/decimal, quoted and
+  unequal cases.
+- Baseline:
+  `timeout --kill-after=5s 180s bash scripts/test-focused.sh --test session
+  --test command_line --test reference --test invocation` passed: command_line
+  15/15, invocation 42/42, reference 10 passed plus 3 ignored, session 25/25.
+- Red:
+  `timeout --kill-after=5s 120s cargo test --offline --locked --test session
+  if_equ_compares_numeric_and_string_operands -- --exact` failed because all
+  `EQU` cases were rejected as syntax errors.
+- Attempts: the first shared-comparator implementation had an untyped unused
+  value and failed to compile; the second removed that value and passed.
+- Fix: replace the `Less`-specific AST variant with a `Compare` variant and
+  `Comparison` enum. `LSS` and `EQU` share whole-word parsing and numeric/string
+  fallback evaluation.
+- Green:
+  the focused test passed on the second attempt. The bounded regression runner
+  passed command_line 15/15, invocation 42/42, reference 10 plus 3 ignored, and
+  session 26/26.
+  `cargo clippy --offline --locked --all-targets` completed with the existing
+  `src/module_file.rs:54` warning. `git diff --check` passed.
+- Review: parser and executor now define supported operators once; `LSS` did
+  not retain a separate numeric implementation.
+- Limits: no external research or emulator was used; the behavior follows
+  recorded Windows 11 cases. Numeric overflow and `NEQ`, `LEQ`, `GTR`, `GEQ`
+  remain unsupported or unverified.
+- Next action: select one more comparison operator or an independent `FOR`
+  increment in a fresh iteration.
+
+## Current item: `IF NEQ` comparison blocks
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/if.md` and
+`specifications/07-command-interpreter-and-batch/10-windows-11-observations.md`.
+Status: **done on Linux**.
+
+- Windows 11 evidence: numeric comparison operators parse operands numerically
+  when possible and otherwise compare strings; `NEQ` is the not-equal member.
+- Scope: add only `NEQ` to the shared `EQU`/`LSS` parser and evaluator. Keep
+  `LEQ`, `GTR` and `GEQ` unsupported.
+- Planned checks: baseline the bounded parser/session/reference/invocation
+  suites; add numeric equal/unequal, hexadecimal and quoted-string cases,
+  confirm the focused red test, implement and rerun the same suites plus
+  clippy.
+- Next action: establish the baseline, then add the focused tests.
+- Baseline:
+  `timeout --kill-after=5s 180s bash scripts/test-focused.sh --test session
+  --test command_line --test reference --test invocation` passed: command_line
+  15/15, invocation 42/42, reference 10 passed plus 3 ignored, session 26/26.
+- Red:
+  `timeout --kill-after=5s 120s cargo test --offline --locked --test session
+  if_neq_compares_numeric_and_string_operands -- --exact` failed because all
+  four `NEQ` lines were rejected as syntax errors.
+- Fix: add `NotEqual` to the shared comparison enum, parser operator table and
+  numeric/string evaluator. No separate condition implementation was added.
+- Green:
+  the focused test passed on the first implementation attempt. The bounded
+  regression runner then passed command_line 15/15, invocation 42/42,
+  reference 10 plus 3 ignored, and session 27/27.
+  `cargo clippy --offline --locked --all-targets` completed with the existing
+  `src/module_file.rs:54` warning. `git diff --check` passed.
+- Review: `NEQ`, `EQU` and `LSS` now use one whole-word parser and one
+  numeric/string evaluation path.
+- Limits: no external research or emulator was used; the behavior extends the
+  recorded numeric/string rules. `LEQ`, `GTR`, `GEQ` and overflow boundaries
+  remain unsupported or unverified.
+- Next action: select one more comparison operator or an independent `FOR`
+  increment in a fresh iteration.
+
+## Current item: `IF LEQ` comparison blocks
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/if.md`.
+Status: **done on Linux**.
+
+- Windows CMD evidence in the recorded comparison-operator set includes
+  `EQU`, `LSS` and the remaining relational operators; `LEQ` means less than
+  or equal under the same numeric/string rule.
+- Scope: add only `LEQ` to the shared comparison parser/evaluator. Keep `GTR`
+  and `GEQ` unsupported.
+- Planned checks: baseline the bounded parser/session/reference/invocation
+  suites; add equality, less-than, greater-than, quoted and hex cases; verify
+  the red test; rerun the same suites plus clippy.
+- Next action: establish the baseline, then add the focused tests.
+- Baseline:
+  `timeout --kill-after=5s 180s bash scripts/test-focused.sh --test session
+  --test command_line --test reference --test invocation` passed: command_line
+  15/15, invocation 42/42, reference 10 passed plus 3 ignored, session 27/27.
+- Red:
+  `timeout --kill-after=5s 120s cargo test --offline --locked --test session
+  if_leq_compares_numeric_and_string_operands -- --exact` failed because all
+  `LEQ` cases were rejected as syntax errors.
+- Fix: add `LessOrEqual` to the shared comparison enum, parser table and
+  numeric/string evaluator.
+- Green:
+  the focused test passed on the first implementation attempt. The bounded
+  regression runner passed command_line 15/15, invocation 42/42, reference 10
+  plus 3 ignored, and session 28/28.
+  `cargo clippy --offline --locked --all-targets` completed with the existing
+  `src/module_file.rs:54` warning. `git diff --check` passed.
+- Review: equality, less-than and greater-than boundary results all use the
+  same `<=` evaluator for both numeric and lexical fallback paths.
+- Limits: no external research or emulator was used; `GTR`, `GEQ` and numeric
+  overflow behavior remain unsupported or unverified.
+- Next action: select `GTR`, `GEQ`, or an independent `FOR` increment in a
+  fresh iteration.
+
+## Current item: `IF GTR` comparison blocks
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/if.md`.
+Status: **done on Linux**.
+
+- Windows CMD evidence: relational comparison operators use numeric comparison
+  when both operands parse, otherwise byte-string comparison.
+- Scope: add only `GTR` to the shared comparison parser/evaluator. Keep `GEQ`
+  unsupported.
+- Planned checks: baseline parser/session/reference/invocation suites; add
+  greater, equal, lower, quoted and hex cases; confirm the focused red test;
+  implement and rerun the same suites plus clippy.
+- Next action: establish the baseline, then add focused tests.
+- Baseline:
+  `timeout --kill-after=5s 180s bash scripts/test-focused.sh --test session
+  --test command_line --test reference --test invocation` passed: command_line
+  15/15, invocation 42/42, reference 10 passed plus 3 ignored, session 28/28.
+- Red:
+  `timeout --kill-after=5s 120s cargo test --offline --locked --test session
+  if_gtr_compares_numeric_and_string_operands -- --exact` failed because all
+  `GTR` cases were rejected as syntax errors.
+- Fix: add `Greater` to the shared comparison enum, parser table and
+  numeric/string evaluator.
+- Green:
+  the focused test passed on the first implementation attempt. The bounded
+  regression runner passed command_line 15/15, invocation 42/42, reference 10
+  plus 3 ignored, and session 29/29.
+  `cargo clippy --offline --locked --all-targets` completed with the existing
+  `src/module_file.rs:54` warning. `git diff --check` passed.
+- Review: greater-than shares numeric parsing and lexical fallback with every
+  other implemented comparison operator.
+- Limits: no external research or emulator was used. `GEQ` and numeric overflow
+  behavior remain unsupported or unverified.
+- Next action: select `GEQ` or an independent `FOR` increment in a fresh
+  iteration.
+
+## Current item: `IF GEQ` comparison blocks
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/if.md`.
+Status: **done on Linux**.
+
+- Windows CMD evidence: `GEQ` means greater than or equal and uses the same
+  numeric/string distinction as the other relation operators.
+- Scope: add only `GEQ` to the shared comparison parser/evaluator.
+- Planned checks: baseline the bounded parser/session/reference/invocation
+  suites; add equality, greater, lower, quoted and hex cases; confirm the red
+  test; implement and rerun the same suites plus clippy.
+- Next action: establish the baseline, then add the focused tests.
+- Baseline:
+  `timeout --kill-after=5s 180s bash scripts/test-focused.sh --test session
+  --test command_line --test reference --test invocation` passed: command_line
+  15/15, invocation 42/42, reference 10 passed plus 3 ignored, session 29/29.
+- Red:
+  `timeout --kill-after=5s 120s cargo test --offline --locked --test session
+  if_geq_compares_numeric_and_string_operands -- --exact` failed because all
+  `GEQ` cases were rejected as syntax errors.
+- Fix: add `GreaterOrEqual` to the shared comparison enum, parser table and
+  numeric/string evaluator.
+- Green:
+  the focused test passed on the first implementation attempt. The bounded
+  regression runner passed command_line 15/15, invocation 42/42, reference 10
+  plus 3 ignored, and session 30/30.
+  `cargo clippy --offline --locked --all-targets` completed with the existing
+  `src/module_file.rs:54` warning. `git diff --check` passed.
+- Review: all six recorded relational operators now use one parser,
+  numeric-conversion rule and lexical fallback.
+- Limits: no external research or emulator was used; numeric overflow behavior
+  and unrecorded extensions remain unverified or unsupported.
+- Next action: select the first small independent `FOR` increment or a
+  separate parser/command step.
+
+## Current item: `IF CMDEXTVERSION`
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/if.md`.
+Status: **done on Linux**.
+
+- Windows 11 evidence: `if cmdextversion 2` is true for command extensions
+  version 2.
+- Scope: expose the existing interpreter as command-extension version 2 and
+  implement `IF CMDEXTVERSION n` with the same `version >= n` threshold as the
+  measured Windows condition. Keep toggling command extensions and `/E` out of
+  scope.
+- Planned checks: baseline the bounded parser/session/reference/invocation
+  suites; add version 2/3 and `NOT` cases plus parser shape; confirm the red
+  test; implement and rerun the suites plus clippy.
+- Next action: establish the baseline, then add the focused tests.
+- Baseline:
+  `timeout --kill-after=5s 180s bash scripts/test-focused.sh --test session
+  --test command_line --test reference --test invocation` passed: command_line
+  15/15, invocation 42/42, reference 10 passed plus 3 ignored, session 30/30.
+- Red:
+  `timeout --kill-after=5s 120s cargo test --offline --locked --test session
+  if_cmdextversion_checks_the_supported_extension_version -- --exact` failed
+  because all `CMDEXTVERSION` lines were rejected as syntax errors.
+- Fix: add a `CmdExtVersion` condition, parse its numeric threshold, and compare
+  against the named interpreter command-extension version 2.
+- Green:
+  the focused test passed on the first implementation attempt. The bounded
+  regression runner passed command_line 15/15, invocation 42/42, reference 10
+  plus 3 ignored, and session 31/31.
+  `cargo clippy --offline --locked --all-targets` completed with the existing
+  `src/module_file.rs:54` warning. `git diff --check` passed.
+- Review: the version is defined once in the executor, and `NOT` uses the
+  common condition inversion.
+- Limits: no extension toggling or `/E` behavior is implemented; overflow and
+  unrecorded threshold behavior remain unverified.
+- Next action: select the first small independent `FOR` increment or another
+  separately evidenced command behavior.
+
+## Current item: simple command-line `FOR`
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/for.md` and
+`specifications/07-command-interpreter-and-batch/10-windows-11-observations.md`.
+Status: **done on Linux**.
+
+- Windows 11 evidence: command-line `for %i in (a,b;c d) do echo %i` splits on
+  blanks, commas and semicolons and substitutes `%i` case-sensitively.
+  `for %i in ()` and a non-matching wildcard run nothing.
+- Scope: implement the first command-line form only: one single-letter `%i`,
+  literal items, one body command. Keep batch `%%i`, wildcards, parenthesised
+  bodies, modifiers, `/D`, `/R`, `/L`, `/F` and nested loops unsupported.
+- Planned checks: baseline the parser/session/reference/invocation suites; add
+  parser and session tests for three separators, case sensitivity and empty
+  set; verify the red test; implement and rerun the same suites plus clippy.
+- Next action: establish the baseline and inspect how parsed loop bodies can
+  execute without reusing the prompt's percent expansion.
+- Baseline:
+  `timeout --kill-after=5s 180s bash scripts/test-focused.sh --test session
+  --test command_line --test reference --test invocation` passed: command_line
+  15/15, invocation 42/42, reference 10 passed plus 3 ignored, session 31/31.
+- Red:
+  `timeout --kill-after=5s 120s cargo test --offline --locked --test session
+  simple_for_repeats_a_literal_command -- --exact` failed because `FOR` was
+  treated as an external command.
+- Fix: add a parsed `FOR` node with one letter variable, literal items and one
+  parsed body command. Split items on blanks, commas and semicolons, then
+  substitute only exact case-sensitive `%variable` bytes for each iteration.
+  A loop starts at status 0, so an empty set resets the error level.
+- Green:
+  the focused test passed on the first implementation attempt. The bounded
+  regression runner passed command_line 16/16, invocation 42/42, reference 10
+  plus 3 ignored, and session 32/32.
+  `cargo clippy --offline --locked --all-targets` completed with the existing
+  `src/module_file.rs:54` warning. `git diff --check` passed.
+- Review: loop state stays in the command tree rather than being reparsed from
+  text. The test also proves `%I` is not substituted for `%i`, and a preceding
+  exit-7 status becomes 0 after an empty loop.
+- Limits: no external research or emulator was used. Batch `%%i`, wildcards,
+  modifiers, grouped/compound bodies, nested loops, `/D`, `/R`, `/L` and `/F`
+  remain unsupported.
+- Next action: select the next small `FOR` behavior, likely a parsed grouped
+  body so `&` belongs to each iteration, or a recorded batch-variable form.
+
+## Current item: compound command-line `FOR` body
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/for.md` and
+`specifications/07-command-interpreter-and-batch/10-windows-11-observations.md`.
+Status: **done on Linux**.
+
+- Windows 11 evidence: `for %i in (a b) do echo %i& echo z` runs both commands
+  for each iteration; the `&` belongs to the loop body.
+- Scope: parse the rest of the command line after `DO` as one command tree and
+  execute that tree for each literal item. Keep grouped/multiline bodies,
+  wildcards, batch `%%i`, modifiers and `FOR /...` unsupported.
+- Planned checks: baseline parser/session/reference/invocation suites; add
+  one parser shape and session test for two commands per iteration, confirm the
+  red test, implement and rerun the same suites plus clippy.
+- Next action: establish the baseline, then replace the single `Command` body
+  with a parsed node and reuse the existing tree execution per item.
+- Baseline:
+  `timeout --kill-after=5s 180s bash scripts/test-focused.sh --test session
+  --test command_line --test reference --test invocation` passed: command_line
+  16/16, invocation 42/42, reference 10 passed plus 3 ignored, session 32/32.
+- Red:
+  `timeout --kill-after=5s 120s cargo test --offline --locked --test session
+  for_owns_the_rest_of_its_command_line -- --exact` failed because `echo z`
+  ran once after both iterations.
+- Attempts: the first body-tree implementation made the loop ownership correct
+  but the assertion incorrectly depended on unrelated trailing-blank echo
+  behavior; the second test used brackets to isolate the loop behavior and
+  passed.
+- Fix: store the `FOR` body as a parsed `Node`; parse the complete remainder
+  after `DO`, clone and recursively substitute `%variable` in its command
+  nodes, then execute the resulting tree per item.
+- Green:
+  the bounded regression runner passed command_line 17/17, invocation 42/42,
+  reference 10 plus 3 ignored, and session 33/33.
+  `cargo clippy --offline --locked --all-targets` completed with the existing
+  `src/module_file.rs:54` warning. `git diff --check` passed.
+- Review: loop body operators now retain normal parser semantics rather than
+  splitting the body again during execution.
+- Limits: no external research or emulator was used. Batch `%%i`, wildcards,
+  modifiers, parenthesised/multiline bodies, nested loops and `/D`, `/R`,
+  `/L`, `/F` remain unsupported.
+- Next action: select batch `%%i`, a grouped body, or the simplest recorded
+  `FOR /L` increment.
+
+## Current item: `FOR /L` counted loops
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/for.md` and
+`specifications/07-command-interpreter-and-batch/10-windows-11-observations.md`.
+Status: **done on Linux**.
+
+- Windows 11 evidence: `/L` counts up or down from `(start,step,end)`;
+  `(1,1,0)` runs no iterations.
+- Scope: implement only command-line `FOR /L %i IN (start,step,end) DO body`
+  with integer decimal values and nonzero steps. Reuse the existing command
+  tree body and substitution. Keep `/D`, `/R`, `/F`, wildcard and grouped
+  body behavior unchanged.
+- Planned checks: baseline parser/session/reference/invocation suites; add
+  ascending, descending, empty-direction and equality cases; verify the red
+  focused test; implement and rerun the same suites plus clippy.
+- Next action: establish the bounded baseline, then add focused parser and
+  session tests.
+- Baseline:
+  `timeout --kill-after=5s 180s bash scripts/test-focused.sh --test session
+  --test command_line --test reference --test invocation` passed: command_line
+  17/17, invocation 42/42, reference 10 passed plus 3 ignored, session 33/33.
+- Red:
+  `timeout --kill-after=5s 120s cargo test --offline --locked --test session
+  for_l_counts_in_both_directions -- --exact` failed because every `/L` form
+  was rejected as syntax errors.
+- Fix: add `ForItems::Range { start, step, end }`, parse the three decimal
+  values and reject step zero. The executor generates each value on demand
+  with checked addition and runs the existing body tree per item.
+- Green:
+  the focused test passed on the first implementation attempt. The bounded
+  regression runner passed command_line 19/19, invocation 42/42, reference 10
+  plus 3 ignored, and session 34/34.
+  `cargo clippy --offline --locked --all-targets` completed with the existing
+  `src/module_file.rs:54` warning. `git diff --check` passed.
+- Review: ranges are not pre-materialized, so a large range cannot allocate a
+  matching list; checked addition stops safely at integer overflow.
+- Limits: no external research or emulator was used. Hexadecimal range
+  operands, zero-step behavior beyond current syntax rejection, `/D`, `/R`,
+  `/F`, grouped bodies and wildcard handling remain unsupported or unverified.
+- Next action: select batch `%%i`, grouped bodies, or the simplest `/D`/`/R`
+  increment.
+
+## Current item: `FOR /D` directory wildcards
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/for.md`.
+Status: **done on Linux**.
+
+- Windows 11 evidence: `for /d %i in (d\*)` lists directories only (`d\sub`).
+- Scope: support command-line `FOR /D %i IN (pattern) DO body` for one
+  case-insensitive `*`/`?` filename pattern under an existing directory.
+  Preserve the typed parent prefix in output, and filter out files. Keep
+  recursion, multiple patterns, `/R` and `/F` unsupported.
+- Planned checks: baseline the bounded parser/session/reference/invocation
+  suites; add files plus matching/nonmatching directories and case variation;
+  confirm the red test; implement and rerun the same suites plus clippy.
+- Next action: establish the baseline, then add an invocation test using the
+  existing scratch-directory helper.
+- Baseline:
+  `timeout --kill-after=5s 180s bash scripts/test-focused.sh --test session
+  --test command_line --test reference --test invocation` passed: command_line
+  19/19, invocation 42/42, reference 10 plus 3 ignored, session 34/34.
+- Red:
+  `timeout --kill-after=5s 120s cargo test --offline --locked --test invocation
+  for_d_expands_only_matching_directories -- --exact` failed because `/D` was
+  rejected as syntax.
+- Fix: add a `Directories(pattern)` item source. Resolve the parent through the
+  session drive mapping, read it once, retain only directory entries matching
+  case-insensitive `*`/`?`, sort by folded Windows-style output and execute the
+  existing loop body for each.
+- Green:
+  the invocation test passed on the first implementation attempt. After
+  correcting only parser-shape notation and two clippy findings, the bounded
+  runner passed command_line 20/20, invocation 43/43, reference 10 plus 3
+  ignored, and session 34/34.
+  `cargo clippy --offline --locked --all-targets` completed with the existing
+  `src/module_file.rs:54` warning. `git diff --check` passed.
+- Review: read and metadata errors are reported explicitly. The wildcard test
+  covers `*` and `?`, case variation, a file exclusion and preservation of the
+  typed `d\` prefix.
+- Limits: only one pattern is accepted. Recursion, multiple patterns, `/R`,
+  `/F`, batch `%%i` and modifiers remain unsupported.
+- Next action: select batch `%%i`, grouped bodies, or the first `/R` behavior.
+
+## Current item: `FOR /R` recursive file patterns
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/for.md` and
+`specifications/07-command-interpreter-and-batch/10-windows-11-observations.md`.
+Status: **done on Linux**.
+
+- Windows 11 evidence: `for /r d ...` produces full paths under `d`.
+- Scope: support `FOR /R root %i IN (pattern) DO body` with one existing root
+  directory and one case-insensitive `*`/`?` file pattern. Recursively return
+  only files as absolute Windows paths. Keep empty/default root, multiple
+  patterns, directories, symlink traversal, `/F` and modifiers unsupported.
+- Planned checks: baseline parser/session/reference/invocation suites; add
+  nested matching files, a nonmatching file, a directory and parser shape;
+  confirm the red test; implement and rerun the same suites plus clippy.
+- Next action: establish the baseline, then add the focused scratch-directory
+  test.
+- Baseline:
+  `timeout --kill-after=5s 180s bash scripts/test-focused.sh --test session
+  --test command_line --test reference --test invocation` passed: command_line
+  20/20, invocation 43/43, reference 10 plus 3 ignored, session 34/34.
+- Red:
+  `timeout --kill-after=5s 120s cargo test --offline --locked --test invocation
+  for_r_expands_matching_files_below_a_root -- --exact` failed because `/R`
+  was rejected as syntax.
+- Fix: parse a `Recursive { root, pattern }` item source, resolve the root once
+  through the drive map, recursively read real directories with cycle
+  detection, retain matching files and format absolute Windows paths from the
+  resolved root plus relative path.
+- Green:
+  the focused test passed on the first implementation attempt. The bounded
+  regression runner passed command_line 21/21, invocation 44/44, reference 10
+  plus 3 ignored, and session 34/34.
+  `cargo clippy --offline --locked --all-targets` completed with the existing
+  `src/module_file.rs:54` warning. `git diff --check` passed.
+- Review: symlink directories are not followed; read, metadata and resolution
+  errors are reported. Results are sorted case-insensitively.
+- Limits: one explicit existing root and one pattern are required. `/F`,
+  empty/default roots, multiple patterns, directories, symlinks and modifiers
+  remain unsupported.
+- Next action: select batch `%%i`, grouped bodies, or the first `/F` behavior.
+
+## Current item: `FOR /F` basic file tokenization
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/for.md`.
+Status: **done on Linux**.
+
+- Windows 11 evidence: `/F` reads a file line-by-line; empty lines and lines
+  starting with the default `;` EOL character are skipped; `tokens=`, `delims=`
+  select fields.
+- Scope: support one file name, default delimiters blank/tab, and explicit
+  `tokens=1,2` plus `delims=,` and `tokens=*`. Keep command/string sets,
+  `usebackq`, `skip=`, `eol=`, ranges, modifiers, multiple files and UTF-8
+  error handling beyond explicit rejection unsupported.
+- Planned checks: baseline parser/session/reference/invocation suites; add a
+  file fixture with comments, blank line and CSV; verify red; implement and
+  rerun the same suites plus clippy.
+- Next action: establish the baseline, then add a focused invocation test and
+  parser-shape assertion.
+- Baseline:
+  `timeout --kill-after=5s 180s bash scripts/test-focused.sh --test session
+  --test command_line --test reference --test invocation` passed: command_line
+  21/21, invocation 44/44, reference 10 plus 3 ignored, session 34/34.
+- Red:
+  `timeout --kill-after=5s 120s cargo test --offline --locked --test invocation
+  for_f_tokenizes_file_lines -- --exact` failed because `/F` was rejected as
+  syntax.
+- Fix: add a `File { path, tokens, delimiters }` item source, parse quoted
+  `tokens`/`delims` options, skip blank and leading-`;` lines, and assign the
+  selected values to consecutive loop letters. Non-UTF-8 file names are
+  reported explicitly; content remains byte-oriented.
+- Green:
+  the focused test passed after replacing unstable `slice::split_once` with a
+  stable `position` implementation. The bounded regression runner passed
+  command_line 22/22, invocation 45/45, reference 10 plus 3 ignored, and
+  session 34/34.
+  `cargo clippy --offline --locked --all-targets` completed with the existing
+  `src/module_file.rs:54` warning. `git diff --check` passed.
+- Review: command modules were split as the user requested: `for.rs`,
+  `if.rs`, and one file per internal command (`cd.rs`, `set.rs`, `echo.rs`,
+  `goto.rs`, etc.). `execute.rs` is now only the AST dispatcher and
+  `builtins.rs` only the name dispatcher.
+- Limits: one file, single token indexes and `tokens=*` are supported. Command
+  and string sets, `usebackq`, `skip=`, `eol=`, ranges, modifiers and
+  batch `%%i` remain unsupported.
+- Next action: select batch `%%i`, grouped bodies, or the next documented `/F`
+  option.
+
+## Current item: `FOR /F skip=n`
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/for.md`.
+Status: **done on Linux**.
+
+- Windows 11 evidence: `skip=1` omits the first input line before tokenization.
+- Scope: add `skip=<nonnegative decimal>` to the existing one-file `/F`
+  implementation. It counts physical lines, including blank and comment lines.
+  Keep other `/F` options unchanged.
+- Planned checks: baseline the bounded parser/session/reference/invocation
+  suites; add a parser shape and file case proving comment/blank lines count;
+  confirm the red test; implement and rerun the same suites plus clippy.
+- Next action: establish the baseline, then add focused parser and invocation
+  tests.
+- Baseline:
+  `timeout --kill-after=5s 180s bash scripts/test-focused.sh --test session
+  --test command_line --test reference --test invocation` passed: command_line
+  22/22, invocation 45/45, reference 10 plus 3 ignored, session 34/34.
+- Red:
+  `timeout --kill-after=5s 120s cargo test --offline --locked --test invocation
+  for_f_skip_counts_physical_lines -- --exact` failed because `skip=` was
+  rejected as unsupported `/F` syntax.
+- Attempts: the first implementation failed to compile because the tuple shape
+  changed; the second corrected the token-letter guard and passed.
+- Fix: add `skip` to the `/F` AST options, parse a nonnegative decimal count and
+  skip that many physical lines before blank/EOL filtering.
+- Green:
+  the focused test passed on the second implementation attempt. The bounded
+  runner passed command_line 23/23, invocation 46/46, reference 10 plus 3
+  ignored, and session 34/34.
+  `cargo clippy --offline --locked --all-targets` completed with the existing
+  `src/module_file.rs:54` warning. `git diff --check` passed.
+- Review: `skip` counts blank and comment lines; the subsequent ordinary line
+  filters remain unchanged. The parser rejects token-letter sequences that
+  would extend past `z`/`Z`.
+- Limits: command/string sets, `usebackq`, `eol=`, ranges and modifiers remain
+  unsupported.
+- Next action: select `eol=` or token ranges as the next `/F` increment.
+
+## Current item: `FOR /F eol=c`
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/for.md`.
+Status: **done on Linux**.
+
+- Windows 11 evidence: with `eol=b`, lines starting with `b` are skipped and
+  `;` becomes ordinary content.
+- Scope: add one-byte `eol=` to the existing file-based `/F` options. Default
+  remains `;`; empty `eol=` is syntax-invalid. Do not add command/string sets
+  or `usebackq`.
+- Planned checks: baseline parser/session/reference/invocation suites; add
+  parser and file tests for `eol=b`; verify red; implement and rerun the same
+  suites plus clippy.
+- Next action: establish the baseline, then add focused tests.
+- Baseline:
+  `timeout --kill-after=5s 180s bash scripts/test-focused.sh --test session
+  --test command_line --test reference --test invocation` passed: command_line
+  23/23, invocation 46/46, reference 10 plus 3 ignored, session 34/34.
+- Red:
+  `timeout --kill-after=5s 120s cargo test --offline --locked --test invocation
+  for_f_uses_the_configured_eol_character -- --exact` failed because `eol=`
+  was rejected as unsupported `/F` syntax.
+- Fix: add the one-byte EOL character to `/F` AST options, default it to `;`,
+  reject empty/multi-byte values and use it in `for.rs` line filtering.
+- Green:
+  the focused test passed on the first implementation attempt. The bounded
+  runner passed command_line 24/24, invocation 47/47, reference 10 plus 3
+  ignored, and session 34/34.
+  `cargo clippy --offline --locked --all-targets` completed with the existing
+  `src/module_file.rs:54` warning. `git diff --check` passed.
+- Review: `eol=b` skips `b`-prefixed lines while `;` becomes ordinary text.
+  FOR parsing stays in the command-line parser while all FOR execution remains
+  in `interpreter/for.rs`.
+- Limits: command/string sets, `usebackq`, token ranges and modifiers remain
+  unsupported.
+- Next action: select token ranges or the next separately evidenced `/F`
+  option.
+
+## Current item: `FOR /F` token ranges
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/for.md`.
+Status: **done on Linux**.
+
+- Windows 11 evidence: `tokens=1-3` selects the first three fields and
+  assigns them to successive loop variables.
+- Scope: expand ascending single ranges inside the existing comma-separated
+  `tokens=` list, for example `1-3,5`. Reject descending ranges and zero.
+- Planned checks: baseline parser/session/reference/invocation suites; add
+  parser and file cases for `tokens=1-3`, mixed `1-3,5`, and invalid `3-1`;
+  verify the red test; implement and rerun the same suites plus clippy.
+- Next action: establish the baseline, then add focused tests.
+- Baseline:
+  `timeout --kill-after=5s 180s bash scripts/test-focused.sh --test session
+  --test command_line --test reference --test invocation` passed: command_line
+  24/24, invocation 47/47, reference 10 plus 3 ignored, session 34/34.
+- Red:
+  `timeout --kill-after=5s 120s cargo test --offline --locked --test invocation
+  for_f_expands_token_ranges -- --exact` failed because `tokens=1-3,5` was
+  rejected by the single-index parser.
+- Fix: parse each comma-separated token term as one positive index or one
+  ascending `start-end` range, and flatten ranges into the existing index
+  list before checking loop-letter bounds.
+- Green:
+  the focused test passed on the first implementation attempt. The bounded
+  runner passed command_line 25/25, invocation 48/48, reference 10 plus 3
+  ignored, and session 34/34.
+  `cargo clippy --offline --locked --all-targets` completed with the existing
+  `src/module_file.rs:54` warning. `git diff --check` passed.
+- Review: zero, descending ranges, missing endpoints and multiple dashes are
+  syntax errors; mixed indexes and ranges retain their written order.
+- Limits: command/string sets, `usebackq` and token modifiers remain
+  unsupported.
+- Next action: select the next separately evidenced `/F` option.
 
 ## Current item: `GOTO` outside a batch file
 

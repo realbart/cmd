@@ -20,7 +20,8 @@ error level to 1 and ends the batch file.
 runs exactly one parenthesised block. The current implementation covers this
 case-sensitive equality form, `/I` case-insensitive equality, the
 `ERRORLEVEL n` threshold condition, ordinary-path `EXIST`, `NOT` inversion and
-multiline block syntax only; comparison operators, wildcards, `DEFINED`, and command
+`DEFINED` variable checks, `CMDEXTVERSION n`, the `LSS`, `LEQ`, `EQU`, `NEQ`,
+`GTR` and `GEQ` operators and multiline block syntax only; wildcards and command
 extensions remain unsupported. Windows 11 evidence is recorded in
 [the round-2 observations](10-windows-11-observations.md#round-2-partial-groups-1-5-up-to-copy).
 

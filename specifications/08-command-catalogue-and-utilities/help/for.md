@@ -21,6 +21,26 @@ Sources: [DOS-era FOR](https://www.easydos.com/for.html),
 [modern FOR](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/for),
 [Windows 95 observations](../windows-95-reference-observations.md).
 
+Implementation currently covers the command-line form `FOR %x IN (literal
+set) DO command`. The single-letter variable is case-sensitive, the set splits
+on blanks, commas and semicolons, and the command can contain `%x`. Batch
+`%%x`, wildcard expansion, modifiers, parenthesised bodies, nested loops and
+other `/F` options remain unsupported. `/D` expands one existing directory path's
+case-insensitive `*`/`?` filename pattern, keeps only directories, and preserves
+the typed parent path. The rest of the command line after
+`DO`, including `&` sequences, belongs to each iteration. `FOR /L %x IN
+(start,step,end) DO command` expands a decimal integer range with a nonzero
+positive or negative step and runs no iterations when start is already outside
+the indicated direction. `FOR /R root %x IN (pattern) DO command` walks one
+existing root without following symlinks, returns matching files as absolute
+Windows paths and uses one case-insensitive `*`/`?` pattern.
+`FOR /F "tokens=... delims=..." %x IN (file) DO command` currently supports
+one UTF-8 file, comma-separated positive token indexes and ascending ranges
+such as `tokens=1-3,5`, `tokens=*`, an explicit delimiter set, `skip=n`, and a
+one-byte `eol=` character. Empty lines are skipped; the line is ignored when
+its first byte is the configured EOL character after `skip` has counted
+physical lines.
+
 **Acceptance:** Bounded tests cover prompt and batch forms, literal and
 wildcard sets, substitution, no matches, syntax errors and loop control.
 

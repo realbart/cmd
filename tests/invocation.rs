@@ -643,6 +643,102 @@ fn if_exist_checks_windows_paths() {
 }
 
 #[test]
+fn for_d_expands_only_matching_directories() {
+    let files = [
+        ("d/Sub/inside", "present", 0o644),
+        ("d/OTHER/inside", "present", 0o644),
+        ("d/file.txt", "present", 0o644),
+    ];
+    let output = run_in_directory(
+        "for-d",
+        &files,
+        "for /d %i in (d\\s*) do echo [%i]\nfor /d %i in (d\\?ther) do echo [%i]\n",
+    );
+    assert_eq!(output.stdout, "[d\\Sub]\n[d\\OTHER]\n", "{}", output.stderr);
+}
+
+#[test]
+fn for_r_expands_matching_files_below_a_root() {
+    let files = [
+        ("d/root.txt", "present", 0o644),
+        ("d/sub/Child.TXT", "present", 0o644),
+        ("d/sub/deeper.txt", "present", 0o644),
+        ("d/sub/nope.bin", "present", 0o644),
+        ("d/sub/dir.txt/inside", "present", 0o644),
+    ];
+    let output = run_in_directory(
+        "for-r",
+        &files,
+        "for /r d %i in (*.txt) do echo [%i]\n",
+    );
+    let lines: Vec<&str> = output.stdout.lines().collect();
+    assert_eq!(lines.len(), 3, "{}", output.stderr);
+    for line in &lines {
+        assert!(line.starts_with("[A:\\") && line.ends_with(']'), "{line}");
+    }
+    assert!(lines[0].ends_with("\\d\\root.txt]"), "{}", lines[0]);
+    assert!(lines[1].ends_with("\\d\\sub\\Child.TXT]"), "{}", lines[1]);
+    assert!(lines[2].ends_with("\\d\\sub\\deeper.txt]"), "{}", lines[2]);
+}
+
+#[test]
+fn for_f_tokenizes_file_lines() {
+    let files = [(
+        "lines.txt",
+        "; comment\r\none two three\r\n\r\n   alpha beta\r\nfirst,second,third\r\n",
+        0o644,
+    )];
+    let output = run_in_directory(
+        "for-f",
+        &files,
+        "for /f \"tokens=1,2\" %i in (lines.txt) do echo [%i][%j]\n\
+         for /f \"tokens=1,2 delims=,\" %i in (lines.txt) do echo [%i][%j]\n\
+         for /f \"tokens=*\" %i in (lines.txt) do echo [%i]\n",
+    );
+    assert_eq!(
+        output.stdout,
+        "[one][two]\n[alpha][beta]\n[first,second,third][]\n\
+         [one two three][]\n[   alpha beta][]\n[first][second]\n\
+         [one two three]\n[alpha beta]\n[first,second,third]\n",
+        "{}",
+        output.stderr
+    );
+}
+
+#[test]
+fn for_f_skip_counts_physical_lines() {
+    let files = [("lines.txt", "first\r\n; comment\r\n\r\nfourth\r\n", 0o644)];
+    let output = run_in_directory(
+        "for-f-skip",
+        &files,
+        "for /f \"skip=2 tokens=1\" %i in (lines.txt) do echo [%i]\n",
+    );
+    assert_eq!(output.stdout, "[fourth]\n", "{}", output.stderr);
+}
+
+#[test]
+fn for_f_uses_the_configured_eol_character() {
+    let files = [("lines.txt", "; ordinary\r\nb comment\r\nvalue\r\n", 0o644)];
+    let output = run_in_directory(
+        "for-f-eol",
+        &files,
+        "for /f \"eol=b tokens=*\" %i in (lines.txt) do echo [%i]\n",
+    );
+    assert_eq!(output.stdout, "[; ordinary]\n[value]\n", "{}", output.stderr);
+}
+
+#[test]
+fn for_f_expands_token_ranges() {
+    let files = [("lines.txt", "a b c d e f\n", 0o644)];
+    let output = run_in_directory(
+        "for-f-ranges",
+        &files,
+        "for /f \"tokens=1-3,5\" %i in (lines.txt) do echo [%i][%j][%k][%l]\n",
+    );
+    assert_eq!(output.stdout, "[a][b][c][e]\n", "{}", output.stderr);
+}
+
+#[test]
 fn goto_a_missing_label_ends_the_batch_file() {
     let files = [("m.bat", "@echo off\r\ngoto nowhere\r\necho not reached\r\n", 0o644)];
     let output = run_in_directory("goto-missing", &files, "m.bat\necho [%errorlevel%]\n");

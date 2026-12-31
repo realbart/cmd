@@ -48,9 +48,16 @@ fn set_defines_variables_that_programs_inherit() {
 fn inherited_empty_variables_are_visible_until_deleted() {
     let mut command = bat(&[]);
     command.env("EMPTY", "").env_remove("PROMPT");
-    let lines = b"echo [%EMPTY%]\nset EMPTY\nprintenv EMPTY\nset EMPTY=\necho [%EMPTY%]\n";
+    let lines = b"echo [%EMPTY%]\nif defined empty (echo defined) else (echo absent)\n\
+                  set EMPTY\nprintenv EMPTY\nset EMPTY=\necho [%EMPTY%]\n\
+                  if defined empty (echo defined) else (echo absent)\n";
     let output = run_piped(command, lines.to_vec());
-    assert_eq!(output.stdout, b"[]\nEMPTY=\n\n[%EMPTY%]\n", "{}", output.stderr);
+    assert_eq!(
+        output.stdout,
+        b"[]\ndefined\nEMPTY=\n\n[%EMPTY%]\nabsent\n",
+        "{}",
+        output.stderr
+    );
 }
 
 #[test]
@@ -154,6 +161,125 @@ fn an_if_block_continues_on_the_next_lines() {
          if errorlevel 4 (\necho no\n) else (\necho below\n)\n\
          if not errorlevel 4 (\necho not-at-least\n) else (\necho no\n)\n",
         "yes\nyes\ncase\nignore-case\nnot-equal\nat-least\nbelow\nnot-at-least\n",
+    );
+}
+
+#[test]
+fn if_defined_checks_static_and_dynamic_variables() {
+    check_output(
+        "set present=value\n\
+         if defined PRESENT (echo set) else (echo no)\n\
+         if defined missing (echo no) else (echo absent)\n\
+         if not defined missing (echo not-set) else (echo no)\n\
+         if defined errorlevel (echo dynamic) else (echo no)\n",
+        "set\nabsent\nnot-set\ndynamic\n",
+    );
+}
+
+#[test]
+fn if_lss_compares_numbers_as_numbers_and_other_values_as_strings() {
+    check_output(
+        "if 2 lss 10 (echo numeric) else (echo no)\n\
+         if 10 lss 9 (echo no) else (echo reversed)\n\
+         if \"2\" lss \"10\" (echo no) else (echo quoted)\n\
+         if a lss b (echo lexical) else (echo no)\n",
+        "numeric\nreversed\nquoted\nlexical\n",
+    );
+}
+
+#[test]
+fn if_equ_compares_numeric_and_string_operands() {
+    check_output(
+        "if 0x10 equ 16 (echo hexadecimal) else (echo no)\n\
+         if 10 equ 10 (echo equal) else (echo no)\n\
+         if 2 equ 3 (echo no) else (echo unequal)\n\
+         if \"02\" equ 2 (echo no) else (echo quoted)\n",
+        "hexadecimal\nequal\nunequal\nquoted\n",
+    );
+}
+
+#[test]
+fn if_neq_compares_numeric_and_string_operands() {
+    check_output(
+        "if 2 neq 3 (echo unequal) else (echo no)\n\
+         if 10 neq 10 (echo no) else (echo equal)\n\
+         if 0x10 neq 15 (echo hexadecimal) else (echo no)\n\
+         if \"02\" neq 2 (echo quoted) else (echo no)\n",
+        "unequal\nequal\nhexadecimal\nquoted\n",
+    );
+}
+
+#[test]
+fn if_leq_compares_numeric_and_string_operands() {
+    check_output(
+        "if 10 leq 10 (echo equal) else (echo no)\n\
+         if 2 leq 10 (echo less) else (echo no)\n\
+         if 10 leq 2 (echo no) else (echo greater)\n\
+         if \"2\" leq \"10\" (echo no) else (echo quoted)\n\
+         if 0x10 leq 16 (echo hexadecimal) else (echo no)\n",
+        "equal\nless\ngreater\nquoted\nhexadecimal\n",
+    );
+}
+
+#[test]
+fn if_gtr_compares_numeric_and_string_operands() {
+    check_output(
+        "if 10 gtr 2 (echo greater) else (echo no)\n\
+         if 10 gtr 10 (echo no) else (echo equal)\n\
+         if 2 gtr 10 (echo no) else (echo lower)\n\
+         if \"2\" gtr \"10\" (echo quoted) else (echo no)\n\
+         if 0x10 gtr 15 (echo hexadecimal) else (echo no)\n",
+        "greater\nequal\nlower\nquoted\nhexadecimal\n",
+    );
+}
+
+#[test]
+fn if_geq_compares_numeric_and_string_operands() {
+    check_output(
+        "if 10 geq 10 (echo equal) else (echo no)\n\
+         if 10 geq 2 (echo greater) else (echo no)\n\
+         if 2 geq 10 (echo no) else (echo lower)\n\
+         if \"2\" geq \"10\" (echo quoted) else (echo no)\n\
+         if 0x10 geq 16 (echo hexadecimal) else (echo no)\n",
+        "equal\ngreater\nlower\nquoted\nhexadecimal\n",
+    );
+}
+
+#[test]
+fn if_cmdextversion_checks_the_supported_extension_version() {
+    check_output(
+        "if cmdextversion 2 (echo extensions) else (echo no)\n\
+         if cmdextversion 3 (echo no) else (echo newer)\n\
+         if not cmdextversion 3 (echo disabled-at-three) else (echo no)\n",
+        "extensions\nnewer\ndisabled-at-three\n",
+    );
+}
+
+#[test]
+fn simple_for_repeats_a_literal_command() {
+    check_output(
+        "for %i in (a,b;c d) do echo [%i][%I]\nsh -c \"exit 7\"\n\
+         for %i in () do echo skipped\necho [%errorlevel%]\n",
+        "[a][%I]\n[b][%I]\n[c][%I]\n[d][%I]\n[0]\n",
+    );
+}
+
+#[test]
+fn for_owns_the_rest_of_its_command_line() {
+    check_output(
+        "for %i in (a b) do echo [%i]& echo [z]\n",
+        "[a]\n[z]\n[b]\n[z]\n",
+    );
+}
+
+#[test]
+fn for_l_counts_in_both_directions() {
+    check_output(
+        "for /l %i in (1,1,3) do echo [%i]\n\
+         for /l %i in (3,-1,1) do echo [%i]\n\
+         for /l %i in (1,1,0) do echo skipped\n\
+         for /l %i in (4,2,4) do echo [%i]\n",
+        "[1]\n[2]\n[3]\n[3]\n[2]\n[1]\n[4]\n",
     );
 }
 
