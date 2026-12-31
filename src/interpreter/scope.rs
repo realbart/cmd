@@ -33,7 +33,11 @@ impl Session {
 
     /// Ends the last scope of the running batch file, if it has one.
     pub fn end_scope(&mut self) {
-        if self.scopes.last().is_some_and(|scope| scope.batch_depth == self.batch_depth) {
+        if self
+            .scopes
+            .last()
+            .is_some_and(|scope| scope.batch_depth == self.batch_depth)
+        {
             if let Some(scope) = self.scopes.pop() {
                 self.restore(scope);
             }
@@ -42,7 +46,11 @@ impl Session {
 
     /// A batch file ends the scopes that it left open.
     pub fn end_scopes_of_batch(&mut self) {
-        while self.scopes.last().is_some_and(|scope| scope.batch_depth == self.batch_depth) {
+        while self
+            .scopes
+            .last()
+            .is_some_and(|scope| scope.batch_depth == self.batch_depth)
+        {
             self.end_scope();
         }
     }

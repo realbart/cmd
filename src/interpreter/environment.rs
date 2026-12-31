@@ -51,7 +51,10 @@ fn import_value(value: &OsStr, mounts: &MountTable) -> OsString {
 
 fn import_path(native: &str, mounts: &MountTable) -> Option<String> {
     // Resolving dot components can change directory requirements or follow a symlink.
-    if native.split('/').any(|component| matches!(component, "." | "..")) {
+    if native
+        .split('/')
+        .any(|component| matches!(component, "." | ".."))
+    {
         return None;
     }
     let mut shown = mounts.windows_path(Path::new(native))?;
@@ -107,7 +110,9 @@ fn native_path(shown: &str, drives: &Drives) -> Result<OsString, &'static str> {
     let (drive, rest) = split_drive(shown);
     if drive.is_none()
         || !rest.starts_with(['\\', '/'])
-        || rest.split(['\\', '/']).any(|component| matches!(component, "." | ".."))
+        || rest
+            .split(['\\', '/'])
+            .any(|component| matches!(component, "." | ".."))
     {
         return Ok(unchanged());
     }
@@ -115,7 +120,9 @@ fn native_path(shown: &str, drives: &Drives) -> Result<OsString, &'static str> {
         Ok(native) => native,
         Err(PathError::NoSuchDrive | PathError::NoSuchPath) => return Ok(unchanged()),
         Err(PathError::Ambiguous(_)) => return Err("Environment path is ambiguous."),
-        Err(PathError::NotADirectory) => return Err("An environment path contains a non-directory."),
+        Err(PathError::NotADirectory) => {
+            return Err("An environment path contains a non-directory.")
+        }
         Err(PathError::Io(error)) if error.kind() == io::ErrorKind::PermissionDenied => {
             return Err("Access denied while resolving an environment path.");
         }

@@ -5,7 +5,9 @@ use super::programs::{self, Missing};
 use super::session::Session;
 use super::{RUN_OPTION, SHELL, SHELL_EXECUTABLE};
 use crate::command_line::without_echo_suppression;
+use crate::module_file;
 use crate::platform;
+use std::fs;
 use std::io;
 use std::process::Command;
 
@@ -16,7 +18,10 @@ const ACCESS_DENIED: &str = "Access is denied.";
 pub fn run(session: &mut Session, text: &[u8]) {
     let text = without_echo_suppression(text);
     let words = split_words(text);
-    let tail = text.iter().position(|byte| matches!(byte, b' ' | b'\t')).map_or(&[][..], |end| &text[end..]);
+    let tail = text
+        .iter()
+        .position(|byte| matches!(byte, b' ' | b'\t'))
+        .map_or(&[][..], |end| &text[end..]);
     let Some((program, arguments)) = words.split_first() else {
         return;
     };
@@ -24,8 +29,20 @@ pub fn run(session: &mut Session, text: &[u8]) {
         Ok(file) | Err(Missing::NotExecutable(file)) if batch::is_batch_file(&file) => {
             return batch::run(session, &file, program, tail);
         }
+        Ok(file) if is_help_module(session, &file) => {
+            return run_help_module(session, program, &file, arguments);
+        }
+        Err(Missing::NotExecutable(file)) if is_help_module(session, &file) => {
+            return run_help_module(session, program, &file, arguments);
+        }
         Ok(file) => file,
-        Err(Missing::NotFound) => return not_recognized(session, program),
+        Err(Missing::NotFound) => match find_help_module(session, program) {
+            Some(file) if is_help_module(session, &file) => {
+                return run_help_module(session, program, &file, arguments);
+            }
+            Some(file) => file,
+            None => return not_recognized(session, program),
+        },
         Err(Missing::NotExecutable(_)) => return session.fail(ACCESS_DENIED),
         Err(Missing::Path(error)) => return session.fail(&error.to_string()),
         Err(Missing::InvalidPath) => return session.fail("PATH contains non-UTF-8 bytes."),
@@ -51,6 +68,62 @@ pub fn run(session: &mut Session, text: &[u8]) {
     }
 }
 
+fn find_help_module(session: &Session, program: &[u8]) -> Option<std::path::PathBuf> {
+    if program.contains(&b'.') {
+        return None;
+    }
+    let mut name = program.to_vec();
+    name.extend_from_slice(b".exe");
+    match programs::find(session, &name) {
+        Ok(file) if is_trusted_help(session, &file) => Some(file),
+        Err(Missing::NotExecutable(file)) if is_help_module(session, &file) => Some(file),
+        _ => None,
+    }
+}
+
+fn is_help_module(session: &Session, file: &std::path::Path) -> bool {
+    #[cfg(unix)]
+    {
+        session.is_dos_command_file(file)
+            && crate::module_loader::is_loadable_help(file).unwrap_or(false)
+    }
+    #[cfg(not(unix))]
+    {
+        is_trusted_help(session, file)
+    }
+}
+
+fn is_trusted_help(session: &Session, file: &std::path::Path) -> bool {
+    session.is_dos_command_file(file)
+        && fs::read(file).is_ok_and(|contents| module_file::is_help(&contents))
+}
+
+#[cfg(unix)]
+fn run_help_module(
+    session: &mut Session,
+    program: &[u8],
+    file: &std::path::Path,
+    arguments: &[Vec<u8>],
+) {
+    match crate::module_loader::load_help_and_run(file, session, arguments) {
+        Ok(status) => {
+            session.set_status(status);
+            session.set_command_succeeded(status == 0);
+        }
+        Err(error) => report(session, program, &error),
+    }
+}
+
+#[cfg(not(unix))]
+fn run_help_module(
+    session: &mut Session,
+    _program: &[u8],
+    _file: &std::path::Path,
+    _arguments: &[Vec<u8>],
+) {
+    session.fail("External command modules are not supported on this platform.");
+}
+
 /// Runs a native program, using the system shell only for an unrecognized format.
 pub(super) fn run_native(session: &Session, command: &mut Command) -> io::Result<i32> {
     match platform::run_in_foreground(command) {
@@ -62,7 +135,9 @@ pub(super) fn run_native(session: &Session, command: &mut Command) -> io::Result
                 .arg(SHELL)
                 .arg(command.get_program())
                 .args(command.get_args());
-            session.apply_environment(&mut shell).map_err(io::Error::other)?;
+            session
+                .apply_environment(&mut shell)
+                .map_err(io::Error::other)?;
             platform::run_in_foreground(&mut shell)
         }
         result => result,

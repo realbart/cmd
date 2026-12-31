@@ -1,7 +1,8 @@
 # DEL / ERASE
 
-**Status:** Modern Windows CMD reference draft; not implemented or validated
-against MS-DOS 6.22. [Source](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/del)
+**Status:** Initial single-file subset; full wildcard, prompt and attribute
+behavior not implemented or validated against MS-DOS 6.22.
+[Source](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/del)
 
 **Windows 95 observation:** The reference help lists `/P`. The other options
 below are from modern documentation and are not established for Windows 95.
@@ -38,6 +39,32 @@ ERASE /A:H *.tmp
 ```
 
 ## Compatibility and tests
+
+## Implemented
+
+- `DEL name` and `ERASE name` delete one existing regular file.
+- One filename pattern containing `*` or `?` deletes all matching regular
+  files in one directory, in case-folded order. Directory and symlink matches
+  are skipped.
+- Paths may be quoted and use the normal virtual-drive and case-insensitive
+  resolution.
+- A successful deletion is silent and sets status 0.
+- A missing operand prints `The syntax of the command is incorrect.` and sets 1.
+- A missing file, directory, or unrepresentable path reports an error and sets
+  1 without deleting anything.
+- `DEL /?`, `ERASE /?`, `HELP DEL` and `HELP ERASE` share one help page.
+
+## Still open
+
+- Multiple names, recursive wildcards and directory operands.
+- `/P`, `/F`, `/S`, `/Q`, `/A`, confirmation, hidden/read-only attributes and
+  recovery from partial multi-file operations.
+
+**Acceptance:** Tests run only in disposable directories and prove case-insensitive
+path resolution, aliases, quoted paths, missing operands/files and directory
+refusal. Wildcard tests verify selection, skipped directories/symlinks, stable
+ordering and silent status 0. Help entry points are byte-identical. No native
+host deletion command is used.
 
 Test only in disposable directories. Verify prompting, default attribute
 selection, missing files, read-only and hidden entries, wildcard semantics,

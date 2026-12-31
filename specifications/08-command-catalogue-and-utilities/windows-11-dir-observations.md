@@ -98,6 +98,11 @@ Fixture, directory `d` (sizes in bytes, last write time):
   ```
 - `/q`: the owner (here `BUILTIN\Administrators`) between the size field and
   the name, followed by one blank.
+- `/q /x`: remains detailed mode and combines a 12-character short-name
+  column with a variable-width owner column before the long name. The supplied
+  `C:\Users\bart` observation showed `NT AUTHORITY\SYSTEM` for `.`/`..` and
+  `BUILTIN\Administrators` for the other entries; volume label, serial,
+  headers and summaries remain normal.
 - `/-c`: no thousands separators: `[12/31/2021  11:59 PM              1234 b.txt]`,
   `[               7 File(s)        1235822 bytes]` and
   `[               4 Dir(s)    105934962688 bytes free]`.

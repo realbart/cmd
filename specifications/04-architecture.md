@@ -73,6 +73,46 @@ remain separate OS processes; extensions alone do not establish trust.
 Measure whole-process-tree memory. A loaded module is not a sandbox, and
 native code cannot be forcibly cancelled safely in a shared process.
 
+Command modules own command-specific behavior, flag declarations and runtime
+help. The host supplies shared argument parsing, filesystem, session and stream
+services through versioned interfaces. This keeps commands independently
+buildable without duplicating CMD parsing or host filesystem mappings. Services
+grow from real command needs; a missing service is added centrally and
+versioned, never worked around with module-specific native access.
+
+Use the same shape for built-in commands. Each command module owns its
+documented flag declarations, a typed option value, command-specific validation
+and runtime help, while the interpreter supplies common tokenization, path,
+filesystem, environment and stream services. Runtime dispatch should only name
+the command module; it must not contain a second implementation of that
+command's grammar or help.
+
+Within a command, keep the phases separate:
+
+1. parse and validate arguments against the command declaration;
+2. derive typed options and environment presets;
+3. query the shared virtual filesystem or session;
+4. format output and report status.
+
+This permits parser, path visibility, file selection, sorting and rendering to
+be tested independently. Filesystem commands do not create their own native
+path model, and output helpers do not bypass host streams or redirection.
+
+Locale and culture formatting are host services too. Rust's standard library
+does not provide a .NET-style `CurrentCulture` formatter for short date, time,
+decimal separators or digit grouping. Commands therefore receive structured
+date/time and numeric values; one platform culture service converts them to
+display strings. Commands do not call process-locale functions or embed locale
+tables independently.
+
+The culture service has an explicit selected profile/locale, date-order and
+12/24-hour mode, short date/time patterns, decimal and grouping separators,
+and a deterministic fallback when the host cannot provide the requested
+locale. On Windows use the applicable Windows locale API. On Unix do not
+change the process-wide C locale from a command; use a thread-independent
+provider or a clearly versioned fallback. Query failures remain explicit and
+do not silently change the displayed culture.
+
 ## Platforms and installation
 
 Operating-system specific code (terminal, process, signal, file locking) lives

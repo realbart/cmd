@@ -8,6 +8,33 @@ use crate::text::fold;
 use std::fs;
 use std::io;
 
+pub(super) const HELP_TEXT: &[u8] = b"IF [NOT] EXIST name (command)\n\
+IF [NOT] ERRORLEVEL number (command)\n\
+IF [NOT] DEFINED name (command)\n\
+IF [NOT] CMDEXTVERSION number (command)\n\
+IF [/I] [NOT] text1==text2 (command)\n\
+IF [NOT] number EQU|NEQ|LSS|LEQ|GTR|GEQ number (command)\n\
+\n\
+Runs the parenthesised command only when the condition is true.\n\
+\n\
+  NOT                 Invert the tested condition.\n\
+  EXIST name          Test an ordinary mapped path for existence.\n\
+  ERRORLEVEL number   True when the current error level is at least number.\n\
+  DEFINED name        Test whether an environment variable exists.\n\
+  CMDEXTVERSION n     Compare against the extension version, currently 2.\n\
+  /I                  Compare text equality without regard to case.\n\
+  EQU NEQ             Numeric-equal and numeric-not-equal.\n\
+  LSS LEQ GTR GEQ     Numeric ordering; otherwise byte-string ordering.\n\
+  (command)           Required parenthesised true/false command blocks.\n\
+  ELSE                Select the second parenthesised command when false.\n\
+\n\
+Comparison operators use numeric values when both operands parse; quoted or\n\
+other operands compare as strings.\n\
+\n\
+Unsupported behavior includes ordinary command bodies without parentheses,\n\
+wildcard and device-specific EXIST rules, extension toggling, token modifiers,\n\
+and unmeasured overflow behavior.\n";
+
 pub fn run(
     session: &mut Session,
     condition: &IfCondition,

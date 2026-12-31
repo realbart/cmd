@@ -43,6 +43,16 @@ keep the level and which reset it to 0:
 batch exit and session isolation against the selected reference. Explicitly
 test the documented modern CMD behavior of `SETLOCAL` outside batch files.
 
+## Still open for implemented scope commands
+
+- Add consolidated `SET`, `SETLOCAL`, `ENDLOCAL`, `CD` and drive-switch help
+  entries derived from the behavior above and register their `/?` routes.
+- Implement and specify `SET /A` and `SET /P`; they are currently explicit
+  unsupported forms.
+- Resolve exact unknown-option handling for `SETLOCAL`.
+- Test every drive's remembered directory and clarify that only the current
+  drive's directory is restored by a scope.
+
 ## Observed on Windows 11 (10.0.26200.10251)
 
 Run with `tests/windows/open-questions.cmd` on a real cmd.exe.

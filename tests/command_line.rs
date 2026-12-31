@@ -87,6 +87,7 @@ fn shape(node: &Node) -> String {
             };
             format!("(for {} {} {})", char::from(*variable), items, shape(body))
         }
+        Node::Help(command) => format!("(help {})", text(command)),
         Node::If {
             condition,
             negate,
@@ -327,6 +328,16 @@ fn for_body_can_be_a_sequence() {
 }
 
 #[test]
+fn for_help_is_a_help_node() {
+    check(&[("for /?", "(help FOR)")]);
+}
+
+#[test]
+fn if_help_is_a_help_node() {
+    check(&[("if /?", "(help IF)")]);
+}
+
+#[test]
 fn for_l_has_a_numeric_sequence() {
     check(&[(
         "for /l %i in (1,2,5) do echo %i",
@@ -379,6 +390,14 @@ fn for_f_has_an_eol_character() {
     check(&[(
         "for /f \"eol=b tokens=*\" %i in (lines.txt) do echo %i",
         "(for i /f [*] [_\t] [lines.txt] eol=b [echo %i])",
+    )]);
+}
+
+#[test]
+fn for_f_accepts_usebackq() {
+    check(&[(
+        "for /f \"usebackq tokens=*\" %i in (\"name with space.txt\") do echo %i",
+        "(for i /f [*] [_\t] [\"name with space.txt\"] [echo %i])",
     )]);
 }
 

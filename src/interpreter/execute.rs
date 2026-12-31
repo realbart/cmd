@@ -1,7 +1,7 @@
 //! Walking the parsed command tree.
 
 use super::session::Session;
-use super::{builtins, external, pipeline, r#for, r#if, redirection};
+use super::{builtins, external, help, pipeline, r#for, r#if, redirection};
 use crate::command_line::{Command, Node, Redirection};
 use crate::expansion::expand_delayed;
 use crate::platform;
@@ -18,6 +18,7 @@ pub fn run_node(session: &mut Session, node: &Node) -> io::Result<()> {
         Node::Command(command) => redirected(session, &command.redirections, |session| {
             run_command(session, command)
         }),
+        Node::Help(command) => help::show(session, command),
         Node::If {
             condition,
             negate,

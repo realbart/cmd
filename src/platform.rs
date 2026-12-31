@@ -14,7 +14,7 @@ pub(crate) use state_files::{create_state_file, open_state_file, rename_state_fi
 
 use std::ffi::{CStr, CString, OsStr, OsString};
 use std::fs::{File, Metadata, OpenOptions, Permissions};
-use std::io::{self, Read};
+use std::io::{self, IsTerminal, Read};
 use std::mem::ManuallyDrop;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
@@ -23,6 +23,7 @@ use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 /// A command ended by a signal reports this plus the signal number, as shells do.
 const SIGNAL_STATUS_BASE: i32 = 128;
@@ -34,20 +35,28 @@ const ROOT: u32 = 0;
 /// Pins a Linux path before opening it, so a replacement cannot become a device.
 #[cfg(target_os = "linux")]
 pub fn open_config(path: &Path) -> io::Result<File> {
-    let pinned = OpenOptions::new().read(true).custom_flags(libc::O_PATH).open(path)?;
+    let pinned = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_PATH)
+        .open(path)?;
     if !pinned.metadata()?.is_file() {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "configuration must be a regular file"));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "configuration must be a regular file",
+        ));
     }
     let fd_path = format!("/proc/self/fd/{}", pinned.as_raw_fd());
-    File::open(fd_path).map_err(|error| {
-        io::Error::other(format!("cannot open pinned configuration: {error}"))
-    })
+    File::open(fd_path)
+        .map_err(|error| io::Error::other(format!("cannot open pinned configuration: {error}")))
 }
 
 /// Opens a configuration path without waiting for a FIFO writer.
 #[cfg(not(target_os = "linux"))]
 pub fn open_config(path: &Path) -> io::Result<File> {
-    OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY).open(path)
+    OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY)
+        .open(path)
 }
 
 /// Whether only the current user or the administrator can change a file.
@@ -91,7 +100,10 @@ pub(crate) fn open_directory_no_follow(path: &Path) -> io::Result<File> {
 pub(crate) fn open_directory_for_permissions(path: &Path) -> io::Result<File> {
     let result = open_directory_no_follow(path);
     #[cfg(target_os = "linux")]
-    if result.as_ref().is_err_and(|error| error.kind() == io::ErrorKind::PermissionDenied) {
+    if result
+        .as_ref()
+        .is_err_and(|error| error.kind() == io::ErrorKind::PermissionDenied)
+    {
         return OpenOptions::new()
             .read(true)
             .custom_flags(libc::O_PATH | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
@@ -103,7 +115,10 @@ pub(crate) fn open_directory_for_permissions(path: &Path) -> io::Result<File> {
 pub(crate) fn protect_directory(directory: &File, mode: u32) -> io::Result<()> {
     let result = directory.set_permissions(Permissions::from_mode(mode));
     #[cfg(target_os = "linux")]
-    if result.as_ref().is_err_and(|error| error.raw_os_error() == Some(libc::EBADF)) {
+    if result
+        .as_ref()
+        .is_err_and(|error| error.raw_os_error() == Some(libc::EBADF))
+    {
         return chmod_pinned_directory(directory, mode);
     }
     result
@@ -206,7 +221,10 @@ pub fn boot_identity() -> io::Result<String> {
     let identity = std::fs::read_to_string("/proc/sys/kernel/random/boot_id")?;
     let identity = identity.trim();
     if identity.is_empty() {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "empty boot identity"));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "empty boot identity",
+        ));
     }
     Ok(identity.to_owned())
 }
@@ -261,7 +279,71 @@ pub fn unlock(file: &mut File) -> io::Result<()> {
 pub fn standard_input() -> impl Read {
     // SAFETY: the descriptor stays open for the whole process, and `ManuallyDrop`
     // keeps the file from closing it.
-    StandardInput(ManuallyDrop::new(unsafe { File::from_raw_fd(libc::STDIN_FILENO) }))
+    StandardInput(ManuallyDrop::new(unsafe {
+        File::from_raw_fd(libc::STDIN_FILENO)
+    }))
+}
+
+/// The columns of attached standard output; `None` for redirected output.
+pub fn terminal_width() -> Option<usize> {
+    if !io::stdout().is_terminal() {
+        return None;
+    }
+
+    let mut size: libc::winsize = unsafe { std::mem::zeroed() };
+    let result = unsafe { libc::ioctl(libc::STDOUT_FILENO, libc::TIOCGWINSZ, &mut size) };
+    (result == 0 && size.ws_col != 0).then_some(usize::from(size.ws_col))
+}
+
+/// Bytes available to this unprivileged process on the filesystem containing path.
+pub fn available_bytes(path: &std::path::Path) -> io::Result<u64> {
+    let path = CString::new(path.as_os_str().as_bytes())
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "path contains NUL"))?;
+    let mut value = std::mem::MaybeUninit::<libc::statvfs>::uninit();
+    check(unsafe { libc::statvfs(path.as_ptr(), value.as_mut_ptr()) })?;
+    let value = unsafe { value.assume_init() };
+    Ok(value.f_bavail.saturating_mul(value.f_frsize))
+}
+
+/// A deterministic UTC timestamp fallback for platforms without a culture provider.
+pub fn format_utc_time(time: SystemTime, four_digit_year: bool) -> Option<String> {
+    let seconds = time.duration_since(UNIX_EPOCH).ok()?.as_secs();
+    let seconds = i64::try_from(seconds).ok()?;
+    let mut value = libc::tm {
+        tm_sec: 0,
+        tm_min: 0,
+        tm_hour: 0,
+        tm_mday: 0,
+        tm_mon: 0,
+        tm_year: 0,
+        tm_wday: 0,
+        tm_yday: 0,
+        tm_isdst: 0,
+        tm_gmtoff: 0,
+        tm_zone: std::ptr::null_mut(),
+    };
+    if unsafe { libc::gmtime_r(&seconds, &mut value).is_null() } {
+        return None;
+    }
+    let year = value.tm_year + 1900;
+    Some(if four_digit_year {
+        format!(
+            "{year:04}-{:02}-{:02} {:02}:{:02}",
+            value.tm_mon + 1,
+            value.tm_mday,
+            value.tm_hour,
+            value.tm_min
+        )
+    } else {
+        format!(
+            "{:02}-{:02}-{:02} {:02}:{:02}",
+            year % 100,
+            value.tm_mon + 1,
+            value.tm_mday,
+            value.tm_hour,
+            value.tm_min
+        )
+    })
 }
 
 struct StandardInput(ManuallyDrop<File>);
@@ -298,7 +380,10 @@ pub fn guard_signals() -> io::Result<SignalGuard> {
 
 fn track(child: i32) {
     for slot in &CHILDREN {
-        if slot.compare_exchange(NONE, child, Ordering::SeqCst, Ordering::SeqCst).is_ok() {
+        if slot
+            .compare_exchange(NONE, child, Ordering::SeqCst, Ordering::SeqCst)
+            .is_ok()
+        {
             break;
         }
     }
@@ -381,7 +466,9 @@ impl SignalGuard {
     }
 
     fn install(handlers: &[(libc::c_int, Handler)], flags: libc::c_int) -> io::Result<Self> {
-        let mut guard = Self { previous: Vec::new() };
+        let mut guard = Self {
+            previous: Vec::new(),
+        };
         for &(signal, handler) in handlers {
             let previous = current_action(signal)?;
             // Whoever started `bat` wants this signal ignored, also by the command.

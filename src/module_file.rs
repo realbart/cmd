@@ -1,7 +1,10 @@
-//! Recognizes our `cmd` from the contents of a file, without loading it.
+//! Recognizes command modules from file contents, without loading them.
 //! Only 64-bit little-endian ELF, the format of the Linux build, is understood.
 
-use crate::module_interface::{EXECUTE_SYMBOL, MARKER, MARKER_SYMBOL};
+use crate::module_interface::{
+    CMD_EXECUTE_SYMBOL, CMD_MARKER, CMD_MARKER_SYMBOL, HELP_EXECUTE_SYMBOL, HELP_MARKER,
+    HELP_MARKER_SYMBOL,
+};
 
 const IDENTIFICATION: &[u8] = b"\x7fELF\x02\x01";
 const SHARED_OBJECT: u16 = 3;
@@ -15,18 +18,28 @@ const RESERVED_SECTIONS: u16 = 0xff00;
 
 /// Whether the file exports the marker of this interface version and the method of `cmd`.
 pub fn is_cmd(file: &[u8]) -> bool {
-    recognize(file).unwrap_or(false)
+    recognize(file, CMD_MARKER_SYMBOL, CMD_EXECUTE_SYMBOL, &CMD_MARKER).unwrap_or(false)
 }
 
-/// `None` means that the file is not a well-formed module.
-fn recognize(file: &[u8]) -> Option<bool> {
+/// Whether the file is the shipped HELP command module.
+pub fn is_help(file: &[u8]) -> bool {
+    recognize(file, HELP_MARKER_SYMBOL, HELP_EXECUTE_SYMBOL, &HELP_MARKER).unwrap_or(false)
+}
+
+/// `None` means that the file is not a well-formed ELF module.
+fn recognize(
+    file: &[u8],
+    marker_symbol: &str,
+    execute_symbol: &str,
+    marker_bytes: &[u8],
+) -> Option<bool> {
     if !file.starts_with(IDENTIFICATION) || read_u16(file, 16)? != SHARED_OBJECT {
         return Some(false);
     }
     let table = dynamic_symbol_table(file)?;
-    let marker = table.find(MARKER_SYMBOL, GLOBAL_DATA)?;
-    let has_method = table.find(EXECUTE_SYMBOL, GLOBAL_FUNCTION).is_some();
-    Some(has_method && table.data(&marker, MARKER.len())? == MARKER)
+    let marker = table.find(marker_symbol, GLOBAL_DATA)?;
+    let has_method = table.find(execute_symbol, GLOBAL_FUNCTION).is_some();
+    Some(has_method && table.data(&marker, marker_bytes.len())? == marker_bytes)
 }
 
 struct Section {
@@ -51,16 +64,23 @@ struct SymbolTable<'a> {
 impl SymbolTable<'_> {
     /// The symbol of this name and kind that the file defines itself.
     fn find(&self, name: &str, info: u8) -> Option<Symbol> {
-        self.symbols.chunks_exact(SYMBOL_SIZE).find_map(|entry| {
-            let section = read_u16(entry, 6)?;
-            let defined = section != UNDEFINED_SECTION && section < RESERVED_SECTIONS;
-            let start = read_u32(entry, 0)? as usize;
-            let found = self.names.get(start..)?.split(|&byte| byte == 0).next()?;
-            if entry[4] != info || !defined || found != name.as_bytes() {
-                return None;
-            }
-            Some(Symbol { section, address: read_u64(entry, 8)? })
-        })
+        self.symbols
+            .as_chunks::<SYMBOL_SIZE>()
+            .0
+            .iter()
+            .find_map(|entry| {
+                let section = read_u16(entry, 6)?;
+                let defined = section != UNDEFINED_SECTION && section < RESERVED_SECTIONS;
+                let start = read_u32(entry, 0)? as usize;
+                let found = self.names.get(start..)?.split(|&byte| byte == 0).next()?;
+                if entry[4] != info || !defined || found != name.as_bytes() {
+                    return None;
+                }
+                Some(Symbol {
+                    section,
+                    address: read_u64(entry, 8)?,
+                })
+            })
     }
 
     /// The initial contents of a data symbol.

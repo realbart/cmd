@@ -3,9 +3,9 @@
 use super::reader::{self, Input};
 use super::session::Session;
 use super::{execute, prompt, Context};
+use crate::command_line::without_echo_suppression;
 use crate::command_line::{parse, Node, ParseError};
 use crate::expansion::{expand, Source};
-use crate::command_line::without_echo_suppression;
 use crate::platform;
 use std::io::{self, Read};
 
@@ -24,7 +24,10 @@ pub fn run(context: &Context, command: Option<Vec<u8>>, keep_open: bool) -> io::
             }
         }
         // Only at a prompt must Ctrl+C leave the session running.
-        let _signals = context.interactive.then(platform::SessionSignals::install).transpose()?;
+        let _signals = context
+            .interactive
+            .then(platform::SessionSignals::install)
+            .transpose()?;
         read_and_run(&mut session, &mut input, context.interactive)
     })();
     match result {
@@ -75,7 +78,14 @@ pub(super) fn run_command(
         return Ok(false);
     };
     if in_batch && session.echo && !text.starts_with(b"@") {
-        session.print(&[&prompt::render(session), without_echo_suppression(&text), b"\n"].concat())?;
+        session.print(
+            &[
+                &prompt::render(session),
+                without_echo_suppression(&text),
+                b"\n",
+            ]
+            .concat(),
+        )?;
     }
     execute::run(session, &node)?;
     Ok(true)
@@ -94,7 +104,9 @@ fn complete_command(
     loop {
         // A copy, since running the line may shift the parameters.
         let arguments = session.arguments.last().filter(|_| in_batch).cloned();
-        let source = arguments.as_ref().map_or(Source::CommandLine, Source::BatchFile);
+        let source = arguments
+            .as_ref()
+            .map_or(Source::CommandLine, Source::BatchFile);
         match expand(&next, &session.variables, source) {
             Ok(expanded) => block.extend_from_slice(&expanded),
             Err(_) => {

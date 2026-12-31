@@ -30,6 +30,21 @@ missing/duplicate labels, recursion, subroutines where supported, early exit,
 conditional flow, errors and CRLF/LF. Infinite loops terminate under harness
 timeouts; do not invent a 16-level nesting limit without evidence.
 
+## Still open for partially implemented commands
+
+- **CALL:** missing non-batch targets, quoting/redirection, recursion limits and
+  parameter modifiers; runtime `CALL /?` and HELP registration.
+- **GOTO:** duplicate labels, backwards-loop termination, malformed input and
+  runtime `GOTO /?` / HELP.
+- **SHIFT:** invalid-option behavior, all `/n` boundaries, `%*` stability and
+  runtime `SHIFT /?` / HELP.
+- **EXIT:** malformed/overflowing status and `/B` outside batch; runtime
+  `EXIT /?` / HELP.
+- **FOR:** grouped/multiline/nested bodies, ordinary-set wildcards/modifiers,
+  batch modifiers, `/F` command/string/backquote sources and remaining options.
+- **IF:** unparenthesised command bodies, `EXIST` device/wildcard details and
+  numeric overflow; runtime help is implemented.
+
 ## Observed on Windows 11 (10.0.26200.10251)
 
 The cases below were run with `tests/windows/open-questions.cmd` on a real

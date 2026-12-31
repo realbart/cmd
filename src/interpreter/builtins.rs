@@ -1,7 +1,9 @@
 //! Dispatching the internal commands by name.
 
 use super::session::Session;
-use super::{call, cd, echo, endlocal, goto, r#exit, rem, set, setlocal, shift};
+use super::{
+    call, cd, copy, del, dir, echo, endlocal, goto, move_, r#exit, rem, set, setlocal, shift, type_,
+};
 use crate::command_line::without_echo_suppression;
 use crate::text::fold;
 use std::io;
@@ -27,13 +29,18 @@ pub fn run(session: &mut Session, text: &[u8]) -> io::Result<bool> {
         b"ECHO" => echo::run(session, rest)?,
         b"SET" => set::run(session, rest)?,
         b"CD" | b"CHDIR" => cd::run(session, rest)?,
-        b"EXIT" => r#exit::run(session, rest),
-        b"REM" => rem::run(),
+        b"EXIT" => r#exit::run(session, rest)?,
+        b"REM" => rem::run(session, rest)?,
         b"CALL" => call::run(session, rest)?,
-        b"SHIFT" => shift::run(session, rest),
-        b"GOTO" => goto::run(session, rest),
-        b"SETLOCAL" => setlocal::run(session, rest),
-        b"ENDLOCAL" => endlocal::run(session),
+        b"SHIFT" => shift::run(session, rest)?,
+        b"GOTO" => goto::run(session, rest)?,
+        b"SETLOCAL" => setlocal::run(session, rest)?,
+        b"ENDLOCAL" => endlocal::run(session, rest)?,
+        b"TYPE" => type_::run(session, rest)?,
+        b"DIR" => dir::run(session, rest)?,
+        b"DEL" | b"ERASE" => del::run(session, rest)?,
+        b"MOVE" => move_::run(session, rest)?,
+        b"COPY" => copy::run(session, rest)?,
         _ => return Ok(false),
     }
     Ok(true)

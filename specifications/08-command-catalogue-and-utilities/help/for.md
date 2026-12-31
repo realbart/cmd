@@ -1,8 +1,8 @@
 # FOR
 
-**Priority:** DOS 6.22 subset; default target: modern Windows. **Status:** Research draft;
-not implemented. The Windows 95 help screen has been observed; semantics
-still need behavioral verification.
+**Priority:** DOS 6.22 subset; default target: modern Windows. **Status:**
+Partially implemented. The Windows 95 help screen has been observed; remaining
+semantics still need behavioral verification.
 
 Repeat a command for entries in a set. The DOS-era reference distinguishes a
 single `%` in an interactive command from `%%` inside a batch file.
@@ -23,9 +23,10 @@ Sources: [DOS-era FOR](https://www.easydos.com/for.html),
 
 Implementation currently covers the command-line form `FOR %x IN (literal
 set) DO command`. The single-letter variable is case-sensitive, the set splits
-on blanks, commas and semicolons, and the command can contain `%x`. Batch
-`%%x`, wildcard expansion, modifiers, parenthesised bodies, nested loops and
-other `/F` options remain unsupported. `/D` expands one existing directory path's
+on blanks, commas and semicolons, and the command can contain `%x`. In batch
+files, `%%x` is expanded to the same case-sensitive loop variable. Wildcard
+expansion, modifiers, parenthesised bodies, nested loops and other `/F` options
+remain unsupported. `/D` expands one existing directory path's
 case-insensitive `*`/`?` filename pattern, keeps only directories, and preserves
 the typed parent path. The rest of the command line after
 `DO`, including `&` sequences, belongs to each iteration. `FOR /L %x IN
@@ -39,7 +40,26 @@ one UTF-8 file, comma-separated positive token indexes and ascending ranges
 such as `tokens=1-3,5`, `tokens=*`, an explicit delimiter set, `skip=n`, and a
 one-byte `eol=` character. Empty lines are skipped; the line is ignored when
 its first byte is the configured EOL character after `skip` has counted
-physical lines.
+physical lines. `usebackq` permits one quoted file name with spaces; backquote
+command and string sources are not implemented. A missing input file reports
+`The system cannot find the file NAME.` and sets error level 2.
+
+Runtime `FOR /?` uses command-owned text in `interpreter/for.rs`; `HELP FOR`
+and `HELP.EXE FOR` produce the same bytes. The text explains every accepted
+parameter (`%x`/`%%x`, set, command, root, start/step/end, `tokens`, `delims`,
+`skip`, `eol`, `usebackq`) and labels unsupported variants.
+
+## Still open
+
+- Wildcards for ordinary `FOR` sets and variable modifiers such as `%~nxi`.
+- Nested and parenthesised/multiline bodies.
+- `/D` multiple patterns and additional path rules.
+- `/R` default/empty roots, multiple patterns, directories and modifiers.
+- `/F` command/backquote/string sources, `usebackq` reinterpretation, multiple
+  files and option combinations not already listed.
+- Batch `%%i` beyond the basic literal/compound-body test.
+- Echo-on display of each expanded FOR command.
+- Reference fixtures for every supported form and invalid syntax.
 
 **Acceptance:** Bounded tests cover prompt and batch forms, literal and
 wildcard sets, substitution, no matches, syntax errors and loop control.

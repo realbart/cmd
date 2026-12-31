@@ -1,7 +1,8 @@
 # COPY
 
-**Status:** Modern Windows CMD reference draft; not implemented or validated
-against MS-DOS 6.22. [Source](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/copy)
+**Status:** Initial one-source, one-target binary subset; full wildcard, text
+and option behavior is not implemented or validated against MS-DOS 6.22.
+[Source](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/copy)
 
 **Windows 95 observation:** On 2026-12-28, `COPY /?` was observed in the
 [PCjs Windows 95 4.00.950 machine](https://www.pcjs.org/software/pcx86/sys/windows/win95/4.00.950/)
@@ -49,6 +50,35 @@ COPY /Y *.log archive\
 ```
 
 ## Compatibility and tests
+
+## Implemented
+
+- `COPY source target` copies one regular file byte-for-byte.
+- Quoted paths and case-insensitive virtual-path resolution are supported.
+- One source filename pattern containing `*` or `?` may copy its regular-file
+  matches into an existing target directory. Matches are processed in
+  case-folded order.
+- An existing target directory receives the source basename.
+- In the non-interactive implementation, an existing regular target is
+  replaced; this matches the measured Windows 11 non-interactive behavior.
+- Copying onto the source path or a symlink target is refused.
+- Success prints `        1 file(s) copied.` and sets status 0. Missing
+  operands, source, directory source or path errors set status 1.
+- `COPY /?` and `HELP COPY` share one help page.
+
+## Still open
+
+- `/A`, `/B`, `/D`, `/N`, `/V`, `/Y`, `/-Y`, `/Z` and `COPYCMD`.
+- Multiple input operands, concatenation, wildcard destinations, omitted
+  targets, devices and interactive prompting.
+- Partial-write cleanup, verification, attributes and code-page/text-mode
+  behavior.
+
+**Acceptance:** Disposable tests cover binary bytes, quoted paths, overwrite,
+directory targets, self-copy refusal, source preservation on errors and exact
+success/error status. Wildcard copying targets a directory and prints each
+matched name followed by the copied-file count. Direct and external help are
+byte-identical.
 
 The documented options and defaults above are not proof of DOS 6.22 support.
 The host may lack encrypted files, short names, restartable remote copying,

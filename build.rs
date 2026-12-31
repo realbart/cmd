@@ -8,28 +8,57 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const SOURCE: &str = "commands/cmd.rs";
+const CMD_SOURCE: &str = "commands/cmd.rs";
+const HELP_SOURCE: &str = "commands/help.rs";
 const SHARED_SOURCE: &str = "src/module_interface.rs";
-const COMMAND_FILE: &str = "cmd.exe";
+const CMD_COMMAND_FILE: &str = "cmd.exe";
+const HELP_COMMAND_FILE: &str = "help.exe";
 /// The directory of a profile under which cargo puts every `OUT_DIR`. How deep
 /// below it differs between cargo versions.
 const BUILD_DIRECTORY: &str = "build";
 
 fn main() {
-    for path in [SOURCE, SHARED_SOURCE, "build.rs", "build_version.rs", "Cargo.toml"] {
+    for path in [
+        CMD_SOURCE,
+        HELP_SOURCE,
+        SHARED_SOURCE,
+        "build.rs",
+        "build_version.rs",
+        "Cargo.toml",
+    ] {
         println!("cargo:rerun-if-changed={path}");
     }
     let manifest = fs::read_to_string("Cargo.toml").expect("read Cargo.toml");
     let number = build_version::current(&manifest).expect("calculate build version");
-    println!("cargo:rustc-env=BAT_VERSION={}.{}", env!("CARGO_PKG_VERSION"), number);
+    println!(
+        "cargo:rustc-env=BAT_VERSION={}.{}",
+        env!("CARGO_PKG_VERSION"),
+        number
+    );
     let dos_directory = profile_directory().join("dos");
     fs::create_dir_all(&dos_directory).expect("create the DOS directory");
-    let output = dos_directory.join(COMMAND_FILE);
+    build_module(CMD_SOURCE, "cmd", &dos_directory.join(CMD_COMMAND_FILE));
+    let help = PathBuf::from(env::var_os("OUT_DIR").expect("cargo sets OUT_DIR")).join("help");
+    compile_module(HELP_SOURCE, "help", &help);
+    let output = dos_directory.join(HELP_COMMAND_FILE);
     println!("cargo:rerun-if-changed={}", output.display());
-    let built = PathBuf::from(env::var_os("OUT_DIR").expect("cargo sets OUT_DIR")).join(COMMAND_FILE);
-    compile_module(&built);
-    install_module(&built, &output);
+    install_module(&help, &output);
     make_data_file(&output);
+    let obsolete = dos_directory.join("help.com");
+    match fs::remove_file(&obsolete) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => panic!("remove obsolete help.com: {error}"),
+    }
+}
+
+fn build_module(source: &str, crate_name: &str, output: &Path) {
+    println!("cargo:rerun-if-changed={}", output.display());
+    let built = PathBuf::from(env::var_os("OUT_DIR").expect("cargo sets OUT_DIR"))
+        .join(output.file_name().expect("command file has a name"));
+    compile_module(source, crate_name, &built);
+    install_module(&built, output);
+    make_data_file(output);
 }
 
 fn install_module(built: &Path, output: &Path) {
@@ -40,27 +69,46 @@ fn install_module(built: &Path, output: &Path) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(error) => panic!("read installed command file: {error}"),
     }
-    fs::rename(built, output).expect("install command file");
+    if let Err(error) = fs::copy(built, output) {
+        panic!("install command file: {error}");
+    }
 }
 
 fn profile_directory() -> PathBuf {
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("cargo sets OUT_DIR"));
     let build = out.ancestors().find(|path| path.ends_with(BUILD_DIRECTORY));
-    build.and_then(|path| path.parent()).expect("profile directory").to_owned()
+    build
+        .and_then(|path| path.parent())
+        .expect("profile directory")
+        .to_owned()
 }
 
-fn compile_module(output: &Path) {
+fn compile_module(source: &str, crate_name: &str, output: &Path) {
     let compiler = env::var_os("RUSTC").expect("cargo sets RUSTC");
     let status = Command::new(compiler)
-        .args(["--edition", "2021", "--crate-type", "cdylib", "--crate-name", "cmd"])
+        .args([
+            "--edition",
+            "2021",
+            "--crate-type",
+            "cdylib",
+            "--crate-name",
+            crate_name,
+        ])
         .args(["--target", &env::var("TARGET").expect("cargo sets TARGET")])
-        .args(["-C", "opt-level=s", "-C", "panic=abort", "-C", "strip=symbols"])
+        .args([
+            "-C",
+            "opt-level=s",
+            "-C",
+            "panic=abort",
+            "-C",
+            "strip=symbols",
+        ])
         .arg("-o")
         .arg(output)
-        .arg(SOURCE)
+        .arg(source)
         .status()
         .expect("run the compiler");
-    assert!(status.success(), "cannot build {COMMAND_FILE}");
+    assert!(status.success(), "cannot build {crate_name} module");
 }
 
 /// Command files are loaded by `bat`, never executed, and only their owner changes them.

@@ -17,6 +17,12 @@ when using it as a reference. Some utilities depend on hardware, drivers,
 privileged system state or a specific filesystem and cannot safely be
 implemented by a generic host equivalent.
 
+When behavior has not been measured directly on the target Windows version,
+start from the relevant Microsoft Learn command page. Direct, recorded tests
+against native Windows override uncertainty or errors in secondary
+observations. Wine is useful as a compatibility observation only and must not
+replace Microsoft documentation or native Windows evidence.
+
 Within the active command scope, first prioritize commands present in MS-DOS 6.22,
 limited initially to their DOS 6.22 arguments, flags and corresponding basic
 behaviors. Next prioritize additional commands and flags present in Windows

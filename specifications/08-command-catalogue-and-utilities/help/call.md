@@ -1,7 +1,7 @@
 # CALL
 
-**Priority:** DOS 6.22 subset; default target: modern Windows. **Status:** Research draft;
-not implemented. Windows 95 help returned to the prompt, but its complete
+**Priority:** DOS 6.22 subset; default target: modern Windows. **Status:**
+Partially implemented. Windows 95 help returned to the prompt, but its complete
 grammar and behavior have not been independently tested.
 
 Run another batch file and resume the caller afterward. Pass arguments to
@@ -20,9 +20,30 @@ Sources: [DOS-era CALL](https://www.easydos.com/call.html),
 [modern CALL](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/call),
 [Windows 95 observations](../windows-95-reference-observations.md).
 
+## Implemented subset
+
+- `CALL command` runs command text in the current interpreter.
+- Inside a batch file, `CALL :label arguments` uses the running batch source as
+  a subroutine, gives the label its own argument list and `SETLOCAL` depth, and
+  returns after `EXIT /B` or `GOTO :EOF`.
+- A missing called label prints the measured batch-label error, sets level 1
+  and the caller continues.
+- `CALL /?` and `HELP CALL` use the shared help page. The page describes only
+  the implemented command-text and batch-label forms and explicitly identifies
+  the missing behavior.
+
+## Still open
+
+- Missing external/batch targets, recursion limits, quoting, redirection and
+  exact error-level behavior.
+- Parameter modifiers such as `%~f0`.
+- `CALL` outside a batch, including the temporary current error message.
+- A consolidated reference fixture for `CALL command` and `CALL :label`.
+
 **Acceptance:** Timeout-bounded batch tests cover nested calls, arguments,
 return to the next line, missing targets and the reference's actual error
-behavior. Interactive behavior and recursion limits are tested separately.
+behavior. `CALL /?` and `HELP CALL` are byte-identical. Interactive behavior
+and recursion limits are tested separately.
 
 ## Observed on Windows 11 (10.0.26200.10251)
 

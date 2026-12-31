@@ -7,7 +7,10 @@ const DEFAULT_PROMPT: &[u8] = b"$P$G";
 const CODE: u8 = b'$';
 
 pub fn render(session: &Session) -> Vec<u8> {
-    let template = session.variables.get(PROMPT_VARIABLE).unwrap_or(DEFAULT_PROMPT);
+    let template = session
+        .variables
+        .get(PROMPT_VARIABLE)
+        .unwrap_or(DEFAULT_PROMPT);
     let mut prompt = Vec::new();
     let mut bytes = template.iter().copied();
     while let Some(byte) = bytes.next() {

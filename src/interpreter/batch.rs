@@ -1,8 +1,8 @@
 //! Running batch files: their lines run in the session, with parameters.
 
 use super::reader::{self, Input};
-use super::{labels, repl};
 use super::session::Session;
+use super::{labels, repl};
 use crate::expansion::Arguments;
 use std::fs;
 use std::io;
@@ -15,7 +15,11 @@ const MAX_DEPTH: usize = 100;
 pub fn is_batch_file(file: &Path) -> bool {
     file.extension()
         .and_then(|extension| extension.to_str())
-        .is_some_and(|extension| ["bat", "cmd"].iter().any(|batch| extension.eq_ignore_ascii_case(batch)))
+        .is_some_and(|extension| {
+            ["bat", "cmd"]
+                .iter()
+                .any(|batch| extension.eq_ignore_ascii_case(batch))
+        })
 }
 
 /// Runs `file`, typed as `name` and followed by `tail`, and returns at its end or
@@ -40,7 +44,10 @@ pub fn call_label(session: &mut Session, label: &[u8], tail: &[u8]) {
 }
 
 fn missing_label(label: &[u8]) -> String {
-    format!("The system cannot find the batch label specified - {}", String::from_utf8_lossy(label))
+    format!(
+        "The system cannot find the batch label specified - {}",
+        String::from_utf8_lossy(label)
+    )
 }
 
 /// Runs `text` from byte `start` on, as `name` followed by `tail`.

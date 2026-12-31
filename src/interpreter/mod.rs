@@ -6,6 +6,9 @@ mod builtins;
 mod call;
 mod cd;
 mod command_text;
+mod copy;
+mod del;
+mod dir;
 mod echo;
 mod endlocal;
 mod environment;
@@ -14,23 +17,26 @@ mod r#exit;
 mod external;
 mod r#for;
 mod goto;
+pub(crate) mod help;
 mod r#if;
-mod paths;
 mod labels;
+mod move_;
+mod paths;
 mod pipeline;
 mod program;
 mod programs;
 mod prompt;
 mod reader;
-mod scope;
 mod redirection;
-mod repl;
 mod rem;
-mod session;
+mod repl;
+mod scope;
+pub(crate) mod session;
 mod set;
 mod setlocal;
 mod settings;
 mod shift;
+mod type_;
 
 pub use settings::Settings;
 
@@ -64,7 +70,9 @@ pub struct Context {
 
 /// Whether the arguments start a session rather than run one program.
 fn starts_session(arguments: &[OsString]) -> bool {
-    arguments.first().is_none_or(|option| option == RUN_OPTION || option == KEEP_OPTION)
+    arguments
+        .first()
+        .is_none_or(|option| option == RUN_OPTION || option == KEEP_OPTION)
 }
 
 /// Performs the request and returns its exit status.

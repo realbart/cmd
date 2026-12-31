@@ -37,11 +37,16 @@ fn cached_build_restores_a_missing_command_file() {
     fs::create_dir(&root).expect("create isolated build directory");
     let target = root.join("target");
     let module = target.join("debug/dos/cmd.exe");
+    let help = target.join("debug/dos/help.exe");
 
     build(&target);
     let before = fs::metadata(&module).unwrap().modified().unwrap();
     build(&target);
-    assert_eq!(fs::metadata(&module).unwrap().modified().unwrap(), before, "cached build rewrote cmd.exe");
+    assert_eq!(
+        fs::metadata(&module).unwrap().modified().unwrap(),
+        before,
+        "cached build rewrote cmd.exe"
+    );
 
     let executable = target.join("debug/bat");
     let built_before = fs::metadata(&executable).unwrap().modified().unwrap();
@@ -55,10 +60,21 @@ fn cached_build_restores_a_missing_command_file() {
     fs::remove_file(&module).unwrap();
     build(&target);
     assert!(module.is_file(), "cached build did not restore cmd.exe");
+    fs::remove_file(&help).unwrap();
+    build(&target);
+    assert!(help.is_file(), "cached build did not restore help.exe");
+    let obsolete = target.join("debug/dos/help.com");
+    assert!(
+        !obsolete.exists(),
+        "a clean build installed obsolete help.com"
+    );
     fs::write(&module, b"not a command file").unwrap();
     build(&target);
     let mut command = Command::new(executable);
-    command.args(["-c", "echo packaged"]).stdin(Stdio::null()).stdout(Stdio::null());
+    command
+        .args(["-c", "echo packaged"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null());
     let mut process = Running(command.spawn().expect("start rebuilt bat"));
     assert_eq!(process.exit_code(), Some(0));
     fs::remove_dir_all(root).expect("remove isolated build directory");

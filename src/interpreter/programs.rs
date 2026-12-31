@@ -27,7 +27,10 @@ pub fn find(session: &Session, name: &[u8]) -> Result<PathBuf, Missing> {
     let candidates = if is_path {
         vec![name.to_owned()]
     } else {
-        let path = session.variables.get(PATH_VARIABLE.as_bytes()).unwrap_or_default();
+        let path = session
+            .variables
+            .get(PATH_VARIABLE.as_bytes())
+            .unwrap_or_default();
         let path = std::str::from_utf8(path).map_err(|_| Missing::InvalidPath)?;
         let listed = search_path::entries(path)
             .map(|directory| format!("{directory}\\{name}"))
@@ -39,7 +42,9 @@ pub fn find(session: &Session, name: &[u8]) -> Result<PathBuf, Missing> {
         let file = match session.drives.native(&candidate) {
             Ok(file) => file,
             // A file cannot contain a program, so it cannot hide a later entry.
-            Err(PathError::Io(error)) if !is_path && error.kind() == io::ErrorKind::NotADirectory => {
+            Err(PathError::Io(error))
+                if !is_path && error.kind() == io::ErrorKind::NotADirectory =>
+            {
                 continue
             }
             Err(error @ (PathError::Ambiguous(_) | PathError::Io(_))) => {

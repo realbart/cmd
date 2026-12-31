@@ -24,7 +24,9 @@ pub fn run(context: &Context) -> io::Result<i32> {
 fn run_program(session: &Session, program: &OsString, arguments: &[OsString]) -> io::Result<i32> {
     let mut command = Command::new(program);
     command.args(arguments);
-    session.apply_environment(&mut command).map_err(io::Error::other)?;
+    session
+        .apply_environment(&mut command)
+        .map_err(io::Error::other)?;
     match external::run_native(session, &mut command) {
         Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
             eprintln!("bat: cannot run {}: {error}", program.to_string_lossy());

@@ -1,7 +1,7 @@
 # SHIFT
 
-**Priority:** DOS 6.22 subset; default target: modern Windows. **Status:** Research draft;
-not implemented. The Windows 95 help screen has been observed.
+**Priority:** DOS 6.22 subset; default target: modern Windows. **Status:**
+Partially implemented. The Windows 95 help screen has been observed.
 
 Advance the positional arguments visible to a batch file, allowing later
 arguments to be processed.
@@ -19,8 +19,26 @@ Sources: [DOS-era SHIFT](https://www.easydos.com/shift.html),
 [modern SHIFT](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/shift),
 [Windows 95 observations](../windows-95-reference-observations.md).
 
+## Implemented subset
+
+- Plain `SHIFT` removes `%0` and moves later parameters down.
+- `SHIFT /0` through `/9` is parsed and shifts from that position.
+- Plain `SHIFT` outside a batch is accepted.
+- Any other non-empty argument produces `Invalid parameter to SHIFT command`,
+  sets level 1, and leaves all batch parameters unchanged. The previous error
+  level is preserved by a valid shift.
+- `SHIFT /?` and `HELP SHIFT` use the shared help page and do not modify batch
+  parameters.
+
+## Still open
+
+- Tests for exhausted arguments, `%*` stability, `%0`, nested calls and every
+  supported `/n` boundary.
+
 **Acceptance:** A bounded batch test checks repeated shifts, more than nine
 arguments, missing arguments and independent nested-call argument state.
+Invalid options report the specified message and status without shifting.
+`SHIFT /?` and `HELP SHIFT` are byte-identical and leave parameters unchanged.
 
 ## Observed on Windows 11 (10.0.26200.10251)
 

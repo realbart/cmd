@@ -6,6 +6,7 @@ use crate::virtual_path::{split_drive, VirtualPath};
 use std::collections::BTreeMap;
 use std::env;
 use std::fmt;
+use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -19,6 +20,17 @@ pub enum PathError {
     Io(io::Error),
 }
 
+/// One native entry that remains visible in the virtual directory tree.
+pub(crate) struct DirectoryEntry {
+    pub name: String,
+    pub path: PathBuf,
+    pub file_type: fs::FileType,
+    pub size: u64,
+    pub modified: Option<std::time::SystemTime>,
+    pub created: Option<std::time::SystemTime>,
+    pub accessed: Option<std::time::SystemTime>,
+}
+
 impl fmt::Display for PathError {
     fn fmt(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
         match self {
@@ -26,7 +38,10 @@ impl fmt::Display for PathError {
             Self::NoSuchDrive => formatter.write_str("The system cannot find the drive specified."),
             Self::NotADirectory => formatter.write_str("The directory name is invalid."),
             Self::Ambiguous(name) => {
-                write!(formatter, "Several names differ only in case from '{name}'.")
+                write!(
+                    formatter,
+                    "Several names differ only in case from '{name}'."
+                )
             }
             Self::Io(error) if error.kind() == io::ErrorKind::PermissionDenied => {
                 formatter.write_str("Access is denied.")
@@ -66,8 +81,14 @@ impl Drives {
                 (path, Some(warning))
             }
         };
-        let mut drives = Self { mounts, current: 'A', directories: BTreeMap::new() };
-        drives.change_directory(&path, true).map_err(|error| format!("{path}: {error}"))?;
+        let mut drives = Self {
+            mounts,
+            current: 'A',
+            directories: BTreeMap::new(),
+        };
+        drives
+            .change_directory(&path, true)
+            .map_err(|error| format!("{path}: {error}"))?;
         Ok((drives, warning))
     }
 
@@ -77,7 +98,10 @@ impl Drives {
 
     fn directory(&self, drive: char) -> VirtualPath {
         let drive = drive.to_ascii_uppercase();
-        self.directories.get(&drive).cloned().unwrap_or_else(|| VirtualPath::root(drive))
+        self.directories
+            .get(&drive)
+            .cloned()
+            .unwrap_or_else(|| VirtualPath::root(drive))
     }
 
     /// The current directory of the drive that `typed` names.
@@ -96,6 +120,47 @@ impl Drives {
     /// The full Windows path for an existing or createable path as typed.
     pub fn shown(&self, typed: &str) -> Result<String, PathError> {
         self.find(typed).map(|(_, path)| path.to_string())
+    }
+
+    /// Enumerates native entries visible through the mount/exclusion table.
+    pub(crate) fn entries(&self, typed: &str) -> Result<Vec<DirectoryEntry>, PathError> {
+        let (native, virtual_directory) = self.find(typed)?;
+        let shown_directory = virtual_directory.to_string();
+        let entries = fs::read_dir(native).map_err(PathError::Io)?;
+        let mut visible = Vec::new();
+        for entry in entries {
+            let entry = entry.map_err(PathError::Io)?;
+            let name = match entry.file_name().into_string() {
+                Ok(name) => name,
+                Err(_) => continue,
+            };
+            let child = if shown_directory.ends_with('\\') {
+                format!("{shown_directory}{name}")
+            } else {
+                format!("{shown_directory}\\{name}")
+            };
+            if self.find(&child).is_err() {
+                continue;
+            }
+            let file_type = entry.file_type().map_err(PathError::Io)?;
+            let metadata = entry.metadata().map_err(PathError::Io)?;
+            visible.push(DirectoryEntry {
+                name,
+                path: entry.path(),
+                file_type,
+                size: metadata.len(),
+                modified: metadata.modified().ok(),
+                created: metadata.created().ok(),
+                accessed: metadata.accessed().ok(),
+            });
+        }
+
+        Ok(visible)
+    }
+
+    pub(crate) fn available_bytes(&self, typed: &str) -> Result<u64, PathError> {
+        let native = self.native(typed)?;
+        crate::platform::available_bytes(&native).map_err(PathError::Io)
     }
 
     /// `CD`: sets the directory of the drive in `typed`, and with `switch` also
@@ -128,16 +193,48 @@ impl Drives {
                 return Err(PathError::NoSuchDrive);
             }
         }
+
         let mut path = VirtualPath::resolve(typed, self.current, |drive| self.directory(drive))
             .ok_or(PathError::NoSuchPath)?;
-        let (root, depth) = self.mounts.native_root(&mut path).ok_or(PathError::NoSuchPath)?;
-        let (native, found) = lookup::find(root, &path.names[depth..]).map_err(|error| {
-            match error {
+        let (root, depth) = self
+            .mounts
+            .native_root(&mut path)
+            .ok_or(PathError::NoSuchPath)?;
+        let (native, found) =
+            lookup::find(root, &path.names[depth..]).map_err(|error| match error {
                 lookup::LookupError::Ambiguous(name) => PathError::Ambiguous(name),
                 lookup::LookupError::Io(error) => PathError::Io(error),
-            }
-        })?;
+            })?;
         path.names.splice(depth.., found);
         Ok((native, path))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Drives;
+    use crate::mappings::{Home, MountTable};
+    use std::fs;
+
+    #[test]
+    fn visible_entries_include_basic_metadata() {
+        let root =
+            std::env::temp_dir().join(format!("bat-drive-entry-metadata-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("file.txt"), b"12345").unwrap();
+        let mut mounts = MountTable::default();
+        mounts
+            .apply_options(&[format!("W={}", root.display())], &Home(None))
+            .unwrap();
+        let (drives, _) = Drives::new(mounts, Some(&root), None).unwrap();
+        let entries = drives.entries("W:\\").unwrap();
+        let entry = entries
+            .iter()
+            .find(|entry| entry.name == "file.txt")
+            .unwrap();
+        assert_eq!(entry.size, 5);
+        assert!(entry.file_type.is_file());
+        assert!(entry.modified.is_some());
     }
 }

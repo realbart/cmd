@@ -17,6 +17,9 @@ version-specific documentation, tests and original summaries.
    are examples, not a choice. A working interpreter alone is not proof of
    external `cmd.exe` file/module dispatch. Do not invent a selection or
    make the optional proof a blocker for internal commands.
+   Current selection for the prototype: `HELP`, because it exercises resolution,
+   loading, ABI, arguments and a host service callback without first requiring
+   recursive traversal or terminal editing.
 3. Prioritize internal commands as fully as practical. Start with commonly used
    `ECHO`, `CD`, `DIR`, `COPY` and `MOVE` when eligible; preserve dependencies
    and historical tiers. Implement individual behaviors and flags, not a

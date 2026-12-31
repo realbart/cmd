@@ -7,6 +7,32 @@ without routine user confirmation. A runner, not an agent's assertion,
 enforces the attempt limit, test gates, isolation and durable status.
 This is a required workflow, not a claim that the runner already exists.
 
+## Specification-first change protocol
+
+All discussion and changes of functional behavior start in the
+specifications. An implementation detail is not evidence for a new behavior,
+and code is not the place where expected behavior is decided.
+
+1. Record the proposed behavior, its scope, compatibility profile, rationale,
+   errors and acceptance criteria in the relevant specification. When the
+   request changes an already implemented rule, revise that rule explicitly
+   instead of adding a contradictory note elsewhere.
+2. Treat every resulting delta between the specification and the current
+   implementation as a concrete task. Record affected implementation files,
+   tests, documentation and shared regressions. A specification change to
+   completed functionality reopens or creates task work; it does not count as
+   an incidental documentation edit.
+3. Confirm ambiguous or incompatible behavior in the specification before
+   deriving tests. Functional conversations that leave the specification
+   unchanged must not silently become implementation requirements.
+4. Derive the red automated test from the revised specification and verify
+   that it fails for the specified reason.
+5. Implement only the task delta, run its focused and affected regression
+   suites, then mark the task done when the implementation and specification
+   agree.
+6. Before completion, review all directly related specifications and command
+   help for stale behavior. Do not leave the old behavior documented as current.
+
 ## Loop
 
 1. Select from the current scope in the
@@ -41,6 +67,14 @@ This is a required workflow, not a claim that the runner already exists.
    side effects and edge cases. Keep historical-only options as explicitly
    identified legacy work rather than silently dropping them or
    misrepresenting modern behavior.
+   For an external module, update the module-owned runtime help in the same
+   work item as the implemented behavior. Do not create or preserve a second
+   independently editable runtime help text in the host; the Markdown page is
+   specification evidence, not the module's output source.
+   For an internal command, migrate or update its command-owned help when its
+   accepted option surface changes. New internal commands must start with help
+   beside implementation; existing commands are migrated through bounded
+   command-sized work items rather than preserving another central copy.
 3. Update the command's English Markdown documentation with an original
    summary and citations. Identify unverified or unsupported behavior and
    the profile to which every statement applies. Modern Windows

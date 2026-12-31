@@ -25,15 +25,22 @@ impl Settings {
     /// Takes `argument` if it is a settings option. `Ok(false)` means it is not
     /// one; an error explains a value that is not valid.
     pub fn accept(&mut self, argument: &OsStr) -> Result<bool, String> {
-        let Some(text) = argument.to_str() else { return Ok(false) };
+        let Some(text) = argument.to_str() else {
+            return Ok(false);
+        };
         match text {
             QUIET_OPTION | QUIET_LONG_OPTION => self.quiet = true,
             DELAYED_EXPANSION_OPTION => self.delayed_expansion = true,
-            _ => match text.strip_prefix(DELAYED_EXPANSION_OPTION).and_then(|v| v.strip_prefix('=')) {
+            _ => match text
+                .strip_prefix(DELAYED_EXPANSION_OPTION)
+                .and_then(|v| v.strip_prefix('='))
+            {
                 Some("on") => self.delayed_expansion = true,
                 Some("off") => self.delayed_expansion = false,
                 Some(_) => {
-                    return Err(format!("{DELAYED_EXPANSION_OPTION} takes on or off, not {text:?}"));
+                    return Err(format!(
+                        "{DELAYED_EXPANSION_OPTION} takes on or off, not {text:?}"
+                    ));
                 }
                 None => return Ok(false),
             },
@@ -45,9 +52,9 @@ impl Settings {
     /// Refuses options when `arguments` run one program, which has no session.
     pub fn check_command(&self, arguments: &[OsString]) -> Result<(), String> {
         match &self.first_option {
-            Some(option) if !super::starts_session(arguments) => {
-                Err(format!("{option} needs a session: use it with -c, -k or no command, not with PROGRAM"))
-            }
+            Some(option) if !super::starts_session(arguments) => Err(format!(
+                "{option} needs a session: use it with -c, -k or no command, not with PROGRAM"
+            )),
             _ => Ok(()),
         }
     }

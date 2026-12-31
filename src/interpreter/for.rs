@@ -11,6 +11,32 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+pub(super) const HELP_TEXT: &[u8] = b"FOR %x IN (set) DO command\n\
+FOR /D %x IN (pattern) DO command\n\
+FOR /R root %x IN (pattern) DO command\n\
+FOR /L %x IN (start,step,end) DO command\n\
+FOR /F \"options\" %x IN (file) DO command\n\
+\n\
+Runs command for each selected entry and substitutes the case-sensitive loop\n\
+variable %x; batch files use %%x. Literal sets split on blanks, commas and\n\
+semicolons. Command may contain compound & sequences for every iteration.\n\
+\n\
+  %x        One-letter, case-sensitive replacement variable.\n\
+  set       Literal items or the source selected by a mode below.\n\
+  /D        Select only directories matching pattern.\n\
+  /R root   Walk files below root and substitute full Windows paths.\n\
+  /L        Count with start, step and end; positive or negative step allowed.\n\
+  /F        Read tokens from lines of one file.\n\
+  tokens=   Positive token indexes, ascending ranges, or * for the remainder.\n\
+  delims=   Explicit delimiter bytes instead of blank and tab.\n\
+  skip=     Number of physical lines to skip before tokenization.\n\
+  eol=      One byte that makes a line a comment when it is the first byte.\n\
+  usebackq  Permit one quoted file name with spaces.\n\
+\n\
+Batch files use %%x for the loop variable. Unsupported behavior includes\n\
+nested loops, grouped bodies, wildcard expansion for ordinary FOR sets,\n\
+modifiers, command/string /F sources and additional /F options.\n";
+
 pub fn run(session: &mut Session, variable: u8, items: &ForItems, body: &Node) -> io::Result<()> {
     session.set_status(0);
     session.set_command_succeeded(true);
@@ -220,7 +246,7 @@ fn collect_recursive_files(
     }
 }
 
-fn wildcard_matches(pattern: &str, name: &str) -> bool {
+pub(crate) fn wildcard_matches(pattern: &str, name: &str) -> bool {
     let pattern = String::from_utf8(fold(pattern.as_bytes())).unwrap();
     let name = String::from_utf8(fold(name.as_bytes())).unwrap();
     let pattern: Vec<char> = pattern.chars().collect();
@@ -271,6 +297,12 @@ fn tokenized_file(
     };
     let bytes = match fs::read(native) {
         Ok(bytes) => bytes,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            session.fail(&format!("The system cannot find the file {path}."));
+            session.set_status(2);
+            session.set_command_succeeded(false);
+            return Vec::new();
+        }
         Err(error) => {
             session.fail(&error.to_string());
             return Vec::new();
@@ -364,6 +396,7 @@ fn substitute_for_variable_in_node(node: &mut Node, variable: u8, value: &[u8]) 
             command.text = substitute_for_variable(&command.text, variable, value);
             command.raw_text = substitute_for_variable(&command.raw_text, variable, value);
         }
+        Node::Help(_) => {}
         Node::For { body, .. } => substitute_for_variable_in_node(body, variable, value),
         Node::If {
             when_true,

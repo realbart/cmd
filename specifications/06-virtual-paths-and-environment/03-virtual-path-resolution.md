@@ -11,6 +11,25 @@ or unmapped paths explicitly. Look names up as described under
 [mount points and exclusions](../01-contracts-and-platform-scope/05-configuration-file.md#mount-points-and-exclusions)
 in one place, so every file operation sees the same tree.
 
+The same abstraction owns directory enumeration. It resolves the listed
+directory once, enumerates its native entries, and returns only entries whose
+child path is still visible through the same mapping/exclusion table. Each
+visible entry carries one common metadata record: name, normalized kind, byte
+size and modified, created and accessed timestamps where the platform supports
+them. Unsupported metadata fields remain explicitly unavailable rather than
+fabricated.
+Commands consume that common enumeration and apply only command-specific
+selection (wildcards, attributes, directories/files) and presentation. TREE
+and future native command modules must use this host filesystem service rather
+than reimplementing mount visibility or traversing native roots independently.
+The native module ABI exposes only the virtual-path enumeration callback, never
+the underlying native directory path.
+
+Tree-copy commands such as XCOPY consume this same enumeration and delegate
+each selected file transfer to the shared COPY primitive. They may add
+traversal, directory creation, filtering and presentation policy, but not a
+parallel mount/path/copy engine.
+
 When a configured native mount root contains `..`, resolve it at session
 initialization using the filesystem, following symlinks before their parent
 components. Store the resulting directory for both translations. Other mount

@@ -9,6 +9,9 @@ pub mod interpreter;
 mod lookup;
 pub mod mappings;
 mod module_file;
+#[doc(hidden)]
+#[cfg(unix)]
+pub mod module_loader;
 mod module_interface;
 pub mod platform;
 pub mod shared_state;

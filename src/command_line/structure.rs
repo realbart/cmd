@@ -129,6 +129,18 @@ impl<'a> Parser<'a> {
 
     fn if_block(&mut self) -> Result<Node, ParseError> {
         self.cursor.skip_delimiters();
+        if is_keyword(self.cursor.rest(), b"/?") {
+            self.cursor.advance(2);
+            if self
+                .cursor
+                .rest()
+                .iter()
+                .all(|byte| byte.is_ascii_whitespace())
+            {
+                self.cursor.advance(self.cursor.rest().len());
+                return Ok(Node::Help(b"IF"));
+            }
+        }
         let ignore_case = is_keyword(self.cursor.rest(), b"/i");
         if ignore_case {
             self.cursor.advance(2);
@@ -203,6 +215,18 @@ impl<'a> Parser<'a> {
 
     fn for_loop(&mut self) -> Result<Node, ParseError> {
         self.cursor.skip_delimiters();
+        if is_keyword(self.cursor.rest(), b"/?") {
+            self.cursor.advance(2);
+            if self
+                .cursor
+                .rest()
+                .iter()
+                .all(|byte| byte.is_ascii_whitespace())
+            {
+                self.cursor.advance(self.cursor.rest().len());
+                return Ok(Node::Help(b"FOR"));
+            }
+        }
         let count = if is_keyword(self.cursor.rest(), b"/l") {
             self.cursor.advance(2);
             self.cursor.skip_delimiters();
@@ -309,13 +333,17 @@ impl<'a> Parser<'a> {
             }
         } else if let Some((tokens, delimiters, skip, eol)) = file_options {
             let path = rest[..close].trim_ascii();
-            if path.is_empty()
-                || path
-                    .split(|byte| byte.is_ascii_whitespace() || matches!(byte, b',' | b';'))
-                    .filter(|part| !part.is_empty())
-                    .count()
-                    != 1
-            {
+            let one_quoted_path = path.first() == Some(&b'"')
+                && path.last() == Some(&b'"')
+                && path[1..path.len().saturating_sub(1)]
+                    .iter()
+                    .all(|&byte| byte != b'"');
+            let one_part = path
+                .split(|byte| byte.is_ascii_whitespace() || matches!(byte, b',' | b';'))
+                .filter(|part| !part.is_empty())
+                .count()
+                == 1;
+            if path.is_empty() || !one_quoted_path && !one_part {
                 return Err(ParseError::MissingCommand);
             }
             ForItems::File {
@@ -367,6 +395,9 @@ fn parse_for_file_options(
         let options = &rest[..end];
         cursor.advance(end + 1);
         for option in options.split(|&byte| byte == b' ') {
+            if option.eq_ignore_ascii_case(b"usebackq") {
+                continue;
+            }
             let Some(equals) = option.iter().position(|&byte| byte == b'=') else {
                 continue;
             };

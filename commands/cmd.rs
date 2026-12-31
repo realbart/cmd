@@ -6,16 +6,15 @@
 #[allow(dead_code)]
 mod module_interface;
 
-use module_interface::MARKER;
+use module_interface::{ModuleContext, CMD_MARKER};
 
-#[export_name = marker_symbol!()]
-pub static MODULE_MARKER: [u8; MARKER.len()] = MARKER;
+#[export_name = cmd_marker_symbol!()]
+pub static MODULE_MARKER: [u8; CMD_MARKER.len()] = CMD_MARKER;
 
 /// The status of a command that could not do its work.
 const FAILED: i32 = 1;
 
-/// Will receive the context and arguments once that interface has been designed.
-#[export_name = execute_symbol!()]
-pub extern "C" fn execute() -> i32 {
+#[export_name = cmd_execute_symbol!()]
+pub unsafe extern "C" fn execute(_context: *const ModuleContext) -> i32 {
     FAILED
 }

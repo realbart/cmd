@@ -543,7 +543,7 @@ Still open, to be taken up with the work that needs them:
 ### Resumption: lock replaced while a writer waits
 
 - Selected specification: `specifications/04-shared-state/01-state-files.md`.
-  Status: **in progress**. A transaction can validate its lock, wait for that
+  Status: **done**. A transaction can validate its lock, wait for that
   lock, and continue after the path has been replaced with a different lock.
 - Scope: use isolated Linux processes and observable OS lock-wait evidence to
   reproduce the replacement after validation and before acquisition; require
@@ -1906,6 +1906,1210 @@ Status: **done on Linux**.
 - Limits: command/string sets, `usebackq` and token modifiers remain
   unsupported.
 - Next action: select the next separately evidenced `/F` option.
+
+## Current item: `FOR /F usebackq` quoted file names
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/for.md`.
+Status: **done on Linux**.
+
+- Windows 11 evidence: `usebackq` with a quoted file name reads that file.
+- Scope: accept `usebackq` as a file-mode option so quoted `IN ("name")` values
+  are accepted. Keep backquote command sources, string/list reinterpretation
+  and multiple files unsupported.
+- Planned checks: baseline the bounded parser/session/reference/invocation
+  suites; add a quoted-file parser/invocation test; verify red because the
+  option is currently rejected; implement and rerun the same suites plus
+  clippy.
+- Next action: establish the baseline, then add focused quoted-name tests.
+- Baseline:
+  `timeout --kill-after=5s 180s bash scripts/test-focused.sh --test session
+  --test command_line --test reference --test invocation` passed: command_line
+  25/25, invocation 48/48, reference 10 plus 3 ignored, session 34/34.
+- Red:
+  `timeout --kill-after=5s 120s cargo test --offline --locked --test invocation
+  for_f_usebackq_reads_a_quoted_file_name -- --exact` failed because
+  `usebackq` was rejected as unsupported `/F` syntax.
+- Attempts: accepting the option still failed until the file-source validator
+  treated a fully quoted path with spaces as one item. The second focused run
+  passed.
+- Fix: accept valueless `usebackq` in file options and allow one fully quoted
+  `IN (...)` path. The existing `paths::without_quotes` file reader removes the
+  quotes.
+- Green:
+  the bounded runner passed command_line 26/26, invocation 49/49, reference 10
+  plus 3 ignored, and session 34/34.
+  `cargo clippy --offline --locked --all-targets` completed with the existing
+  `src/module_file.rs:54` warning. `git diff --check` passed.
+- Review: this is deliberately only the quoted-file form of `usebackq`;
+  backquote command sources and reinterpreted quoted strings remain outside
+  scope.
+- Limits: command/string sets, multiple files and backquotes remain unsupported.
+- Next action: select another documented `/F` source form or a command outside
+  the completed FOR file subset.
+
+## Current item: missing file in `FOR /F`
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/for.md`.
+Status: **done on Linux**.
+
+- Windows 11 evidence: `/F` on `nope.txt` prints `The system cannot find the
+  file nope.txt.` and sets error level 2.
+- Scope: report a missing `/F` input file with that exact message and status
+  2; preserve existing behavior for other read/translation errors.
+- Planned checks: baseline the bounded parser/session/reference/invocation
+  suites; add a focused invocation test for stderr and `%ERRORLEVEL%`; verify
+  the test fails; implement in `interpreter/for.rs` and rerun the same suites
+  plus clippy.
+- Next action: establish the baseline, then add the missing-file regression.
+- Baseline:
+  `timeout --kill-after=5s 180s bash scripts/test-focused.sh --test session
+  --test command_line --test reference --test invocation` passed: command_line
+  26/26, invocation 49/49, reference 10 plus 3 ignored, session 34/34.
+- Red:
+  `timeout --kill-after=5s 120s cargo test --offline --locked --test invocation
+  for_f_reports_a_missing_file_with_status_two -- --exact` failed because the
+  generic error path left `%ERRORLEVEL%` at 1.
+- Fix: in `interpreter/for.rs`, handle `io::ErrorKind::NotFound` separately:
+  report `The system cannot find the file {path}.`, set status 2, and mark the
+  command failed. Other read errors retain the existing path.
+- Green:
+  the focused test passed on the first implementation attempt. The bounded
+  runner passed command_line 26/26, invocation 50/50, reference 10 plus 3
+  ignored, and session 34/34.
+  `cargo clippy --offline --locked --all-targets` completed with the existing
+  `src/module_file.rs:54` warning. `git diff --check` passed.
+- Review: only `/F` file reads change; translation and unrelated I/O errors
+  still report their existing messages and status 1.
+- Limits: no source variants were added.
+- Next action: choose another separately evidenced FOR behavior or leave the
+  completed file subset here.
+
+## Current item: shared FOR help
+
+Spec: `specifications/08-command-catalogue-and-utilities/05-command-documentation.md`
+and `specifications/08-command-catalogue-and-utilities/help/for.md`.
+Status: **done on Linux**.
+
+- Specs require `/?` help for implemented commands and describe HELP as a
+  shell utility. No runtime help registry exists yet, and `FOR /?` is parsed as
+  invalid syntax.
+- Scope: add one original, supported-feature-only FOR help text and route
+  `FOR /?` through the shared renderer. HELP and HELP.EXE remain external.
+  Do not add other command help or backquote `/F` sources.
+- Planned checks: baseline parser/session/reference/invocation suites; add
+  parser and direct-help regressions; verify red; implement and rerun.
+- Next action: establish the baseline, then add focused help tests.
+- Baseline:
+  `timeout --kill-after=5s 180s bash scripts/test-focused.sh --test session
+  --test command_line --test reference --test invocation` passed: command_line
+  26/26, invocation 50/50, reference 10 plus 3 ignored, session 34/34.
+- Red:
+  `for_help_uses_one_shared_help_source` failed because `FOR /?` produced no
+  help output.
+- Attempts: the first implementation compiled except for the exhaustive
+  FOR-variable substitution match; a Help node now correctly has no
+  substitutions. The second focused run passed.
+- Fix: add `Node::Help`, parse `FOR /?` to it, and add
+  `interpreter/help.rs` with a single FOR renderer.
+- Green:
+  the focused test proves direct `FOR /?` output. The bounded runner passed
+  command_line 27/27, invocation 50/50, reference 10 plus 3 ignored, and
+  session 35/35.
+  `git diff --check` passed.
+- Review: FOR's `/?` route shares the renderer infrastructure; HELP itself is
+  not an internal command.
+- Limits: only registered command `/?` routes exist. The actual HELP
+  command-file loader remains blocked by the unfinished module ABI/loader;
+  unknown commands and a bare HELP catalogue remain unimplemented.
+- Next action: either register the next command's help in the shared module,
+  or separately implement the command-file/module loader before a real
+  `help.exe`.
+
+## Current item: shared IF help
+
+Spec: `specifications/08-command-catalogue-and-utilities/05-command-documentation.md`
+and `specifications/08-command-catalogue-and-utilities/help/if.md`.
+Status: **done on Linux**.
+
+- IF behavior is implemented but `IF /?` still reaches condition parsing and
+  reports a syntax error. The shared help renderer currently only registers
+  FOR.
+- Scope: add IF to the same help registry and parse `IF /?` as `Node::Help`.
+  Keep the help limited to implemented forms and existing limitations.
+- Planned checks: baseline parser/session/reference/invocation suites; add a
+  parser shape and direct-help test for `IF /?`; confirm red; implement and rerun.
+- Next action: establish the baseline, then add the focused help regressions.
+- Baseline:
+  the bounded runner passed command_line 27/27, invocation 51/51, reference 10
+  plus 3 ignored, and session 35/35.
+- Red:
+  `if_help_uses_one_shared_help_source` failed because `IF /?` still produced
+  no help.
+- Fix: parse `IF /?` as `Node::Help` and add one IF help entry to
+  `interpreter/help.rs`, describing only implemented parenthesised IF forms.
+- Green:
+  the focused test proves direct `IF /?` output. The bounded runner passed command_line 28/28, invocation
+  51/51, reference 10 plus 3 ignored, and session 36/36.
+  `cargo clippy` completed with the existing module_file warning and
+  `git diff --check` passed.
+- Review: IF and FOR `/?` routes use the same help infrastructure. CD and ECHO
+  remain separate command-help work; HELP itself is external.
+- Limits: no CD/ECHO help, bare HELP catalogue or real HELP command-file is
+  implemented.
+- Next action: add CD help from its implemented behavior, then ECHO help.
+
+## Current item: shared CD help
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/cd.md` and
+`specifications/08-command-catalogue-and-utilities/05-command-documentation.md`.
+Status: **done on Linux**.
+
+- CD/CHDIR behavior is implemented but `CD /?` is currently treated as a path.
+- Scope: route `CD /?` and `CHDIR /?` to one implemented-subset-only renderer.
+  Do not change directory behavior; HELP remains external.
+- Planned checks: baseline parser/session/reference/invocation suites; add
+  byte-equivalence tests; confirm red; implement and rerun plus clippy.
+- Next action: establish the baseline, then add focused help regressions.
+- Baseline:
+  the bounded runner passed command_line 28/28, invocation 51/51, reference 10
+  plus 3 ignored, and session 36/36.
+- Red:
+  `cd_help_uses_one_shared_help_source` failed because `CD /?` was treated as
+  a path.
+- Fix: add an early `/?` route in `interpreter/cd.rs` and register CD/CHDIR in
+  the shared help module.
+- Green:
+  the focused test proves `CD /?` and `CHDIR /?` output equality. The bounded
+  runner passed command_line 28/28, invocation 51/51, reference 10 plus 3
+  ignored, and session 37/37. Clippy completed with the existing module_file
+  warning and `git diff --check` passed.
+- Review: normal CD behavior is unchanged; the help branch runs before status
+  reset or path translation.
+- Limits: drive/path error details and full remembered-directory testing
+  remain open.
+- Next action: add ECHO help.
+
+## Current item: shared ECHO help
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/echo.md`.
+Status: **done on Linux**.
+
+- ECHO behavior is implemented but `ECHO /?` currently prints `/ ?` as text.
+- Scope: route `ECHO /?` through one implemented-subset-only renderer. Preserve
+  all other ECHO text/state behavior; HELP remains external.
+- Planned checks: baseline parser/session/reference/invocation suites; add
+  byte-equivalence tests and confirm red; implement and rerun plus clippy.
+- Next action: establish the baseline, then add focused help regressions.
+- Baseline:
+  the bounded runner passed command_line 28/28, invocation 51/51, reference 10
+  plus 3 ignored, and session 37/37.
+- Red:
+  `echo_help_uses_one_shared_help_source` failed because direct `ECHO /?`
+  printed `/?` as ordinary text.
+- Fix: add an early exact `/?` branch in `interpreter/echo.rs` and register
+  ECHO in the shared help module.
+- Green:
+  the focused test proves direct `ECHO /?` output. The bounded runner passed command_line 28/28, invocation
+  51/51, reference 10 plus 3 ignored, and session 38/38.
+  Clippy completed with the existing module_file warning and
+  `git diff --check` passed.
+- Review: ordinary ECHO text and state switching are unchanged because the
+  help check is exact and runs before the existing separator handling.
+- Limits: detailed trailing-space/separator compatibility and a reference
+  fixture remain open.
+- Next action: apply the same help pattern to SET.
+
+## Current item: shared SET help
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/set.md`.
+Status: **done on Linux**.
+
+- SET behavior is implemented but `SET /?` enters the generic unsupported
+  `/A`/`/P` branch.
+- Scope: route exact `SET /?` through the shared implemented-subset-only
+  renderer. Preserve the unsupported messages for `/A` and `/P`; HELP SET
+  remains external.
+- Planned checks: baseline parser/session/reference/invocation suites; add
+  byte-equivalence tests; confirm red; implement and rerun plus clippy.
+- Next action: establish the baseline, then add focused help regressions.
+- Baseline:
+  the bounded runner passed command_line 28/28, invocation 51/51, reference 10
+  plus 3 ignored, and session 38/38.
+- Red:
+  `set_help_uses_one_shared_help_source` failed because `SET /?` entered the
+  generic unsupported-option branch.
+- Fix: add an exact `/?` branch in `interpreter/set.rs` and register SET in the
+  shared help renderer. Existing `/A` and `/P` rejection remains.
+- Green:
+  the focused test proves direct `SET /?` output and verifies `/A` still
+  reports its unsupported message. A separate test asserts HELP is external.
+  The bounded runner
+  passed command_line 28/28, invocation 51/51, reference 10 plus 3 ignored,
+  and session 39/39.
+  Clippy completed with the existing module_file warning and
+  `git diff --check` passed.
+- Review: normal SET assignment/list/delete paths are unchanged.
+- Limits: `/A`, `/P`, exact listing order, trailing-space compatibility and
+  the external HELP command remain open.
+- Next action: add EXIT help.
+
+## Current item: shared EXIT help
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/exit.md`.
+Status: **done on Linux**.
+
+- EXIT behavior is implemented but `EXIT /?` currently ends the session.
+- Scope: route exact `EXIT /?` through the shared renderer before any `/B` or
+  status/end processing. HELP EXIT remains external.
+- Planned checks: baseline parser/session/reference/invocation suites; add a
+  direct-help test that proves the session continues, confirm red, implement
+  and rerun.
+- Next action: establish the baseline, then add the focused help regression.
+- Baseline:
+  the bounded runner passed command_line 28/28, invocation 51/51, reference 10
+  plus 3 ignored, and session 39/39.
+- Red:
+  the test first exposed a test type error, then the corrected test failed
+  because `EXIT /?` ended the session before producing help.
+- Fix: make `exit::run` return `io::Result`, handle exact `/?` before `/B` or
+  status parsing, and register EXIT in the shared help module.
+- Green:
+  the focused test proves help is printed and the next command runs. The
+  bounded runner passed command_line 28/28, invocation 51/51, reference 10
+  plus 3 ignored, and session 41/41. Clippy completed with the existing
+  module_file warning; `git diff --check` and command-module rustfmt passed.
+- Limits: malformed/overflowing statuses and `/B` outside batch remain open;
+  HELP EXIT remains external.
+- Next action: select the next command help item, likely SETLOCAL.
+
+## Current item: external HELP command file
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/help.md` and
+`specifications/08-command-catalogue-and-utilities/11-native-prefixed-modules.md`.
+Status: **in progress as the single external proof-of-concept**.
+
+- HELP is the selected external command proof-of-concept, not a builtin or an
+  architectural exception. Shared `/?` rendering exists, but `HELP command`
+  and `HELP.EXE command` must use a real command file.
+- The repository only recognizes the single cmd module. There is no generic
+  loader, versioned session/stream ABI, module invocation bridge or external
+  module registration. `src/module_interface.rs` is cmd-specific and its
+  execute symbol takes no context or arguments.
+- No implementation attempt was made because pretending HELP is builtin would
+  contradict `help/help.md` and the native-module architecture.
+- Relevant tests remain green: `help_utility_is_not_an_internal_command`
+  confirms HELP and HELP.EXE are external/unrecognized for now.
+- Scope: complete the minimum generic module interface needed by this proof:
+  on-disk HELP marker/execute symbol, versioned C context with arguments and a
+  help-render callback, external dispatch, and HELP.EXE behavior.
+- Next action: add the failing external invocation test, then update the module
+  interface and build/loader dispatch.
+- Workflow correction: functional discussions begin with the specification.
+  Changing a completed specification creates explicit implementation and test
+  tasks; code follows the resulting red test, not the reverse.
+- Unix module dispatch rejects HELP modules with any execute permission bit.
+  Such a file follows native execution instead, reserving the in-process route
+  for installed non-executable command data.
+
+## Current item: shared CALL help
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/call.md`.
+Status: **done**.
+
+- Specification delta: CALL is listed by bare HELP as an available internal
+  command, but it has no `CALL /?` or `HELP CALL` page yet.
+- Task: derive one implemented-subset help page, verify direct and external
+  routes are byte-identical, then register CALL in the shared help source.
+- Acceptance: the new focused test fails before registration and passes after;
+  affected session and invocation regressions remain green.
+- Red: `call_help_uses_one_shared_help_source` failed because `CALL /?`
+  executed `/?` as command text and produced no registered help.
+- Fix: route `CALL /?` to the shared renderer and register the implemented CALL
+  subset there.
+- Green: the focused test, session suite (44/44) and invocation suite (51/51)
+  pass. `CALL /?` and `HELP CALL` are byte-identical.
+- Next action: select the next command listed by bare HELP that still lacks a
+  registered detailed page, beginning with ENDLOCAL or SETLOCAL.
+
+## Current item: shared SETLOCAL/ENDLOCAL help
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/setlocal.md`.
+Status: **done**.
+
+- Specification delta: bare HELP lists SETLOCAL and ENDLOCAL, but neither has
+  a direct `/?` or `HELP` route.
+- Task: use one page for both commands and prove all four routes are
+  byte-identical without changing localization state.
+- Red: the focused test failed because `SETLOCAL /?` still opened a scope.
+- Fix: both commands route `/?` before state changes; one shared page is
+  registered for `SETLOCAL`, `ENDLOCAL`, and both external HELP topics.
+- Green: all four routes are byte-identical, scope remains unchanged, session
+  tests pass 45/45 and invocation tests pass 51/51.
+- Next action: select GOTO, SHIFT or REM from the remaining commands listed by
+  bare HELP that still lack a detailed shared page.
+
+## Current item: shared GOTO help
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/goto.md`.
+Status: **done**.
+
+- Specification delta: GOTO is listed by bare HELP but lacks both direct and
+  external detailed-help routes.
+- Task: register an implemented-subset page and prove `GOTO /?` and `HELP GOTO`
+  are byte-identical without requesting a jump or ending a batch.
+- Red: the focused test failed because `GOTO /?` was interpreted as a label.
+- Fix: route `GOTO /?` before label resolution and register the GOTO subset in
+  the shared help source.
+- Green: direct and external help are byte-identical, the session continues,
+  session tests pass 46/46 and invocation tests pass 51/51.
+- Next action: add the next missing detailed page from SHIFT or REM.
+
+## Current item: shared SHIFT help
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/shift.md`.
+Status: **done**.
+
+- Specification delta: SHIFT is listed as an available internal command but
+  lacks direct and external detailed-help routes.
+- Task: register its implemented plain and `/0` through `/9` forms, and prove
+  `SHIFT /?` cannot alter batch parameters.
+- Red: `SHIFT /?` produced no help page because it fell through option parsing.
+- Fix: route `/?` before parsing and register the plain and `/n` forms in the
+  shared help source.
+- Green: `SHIFT /?` and `HELP SHIFT` are byte-identical; a batch test proves
+  parameters remain unchanged. Session tests pass 47/47 and invocation tests
+  pass 52/52.
+- Next action: add the remaining detailed page for REM.
+
+## Current item: shared REM help
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/rem.md`.
+Status: **done**.
+
+- Specification delta: REM is listed as available but lacks direct and
+  external help.
+- Task: reserve only the complete `REM /?` form for shared help while retaining
+  comment consumption for every other REM argument.
+- Red: `REM /?` was consumed completely as a comment, so no help was shown.
+- Fix: detect only the exact trimmed `/?` argument before the existing no-op
+  comment path and register the REM page in the shared help source.
+- Green: `REM /?` and `HELP REM` are byte-identical; `REM /? text` remains a
+  comment and preserves error level. Session tests pass 48/48 and invocation
+  tests pass 52/52.
+- Next action: all commands currently listed by bare HELP have detailed routes;
+  select a separate command behavior or revisit an explicitly open spec item.
+
+## Current item: unknown HELP topic
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/help.md`.
+Status: **done**.
+
+- Specification delta: the measured unknown-topic behavior was not yet
+  specified or protected.
+- Task: require `HELP topic` and `HELP.EXE topic` to report the same stderr
+  message, no stdout and status 1; update the stale registered-command list.
+- Measurement: both routes already had the documented behavior, so this was a
+  specification-and-regression task rather than an implementation change.
+- Green: the new exact regression test passes; session tests pass 49/49 and
+  invocation tests pass 52/52.
+- Next action: the remaining HELP gaps are broader paging/terminal behavior and
+  the full module ABI, not another small command-help delta.
+
+## Current item: HELP specification consistency audit
+
+Spec: `specifications/08-command-catalogue-and-utilities/05-command-documentation.md`
+and the implemented command help entries. Status: **done**.
+
+- Audit found six command pages and the shared documentation rule still
+  describing external HELP as a future prerequisite.
+- Task: update only those claims to the shipped `HELP`/`HELP.EXE` behavior.
+  Paging, terminal behavior and ABI breadth remain explicitly open elsewhere.
+- Validation: the existing direct/external equivalence and full HELP suites
+  remain the acceptance gate.
+
+## Current item: invalid SHIFT options
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/shift.md`.
+Status: **done**.
+
+- Specification delta: only plain SHIFT and `/0` through `/9` are valid.
+  Every other non-empty option must fail without shifting.
+- Task: protect the message, status 1 and unchanged parameters with a batch
+  regression, then tighten parser dispatch.
+- Red: `SHIFT /x` silently performed a plain shift and left status 0.
+- Fix: accepted arguments are now exhaustively limited to empty or `/0`–`/9`;
+  every other argument reports the specified error without mutation.
+- Green: the focused batch regression passes; session tests pass 49/49 and
+  invocation tests pass 53/53.
+- Next action: continue with another independently specified SHIFT edge case
+  or select another explicitly open command behavior.
+
+## Current item: initial TYPE command
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/type.md`.
+Status: **done**.
+
+- Selection: TYPE is the smallest missing internal command that immediately
+  improves normal CMD use.
+- Scope: one regular virtual file, byte-exact stdout, `/ ?` help, missing
+  operand and path errors. Wildcards, devices and multiple inputs remain open.
+- Task: establish the red single-file/binary test and shared help test, then
+  add the internal dispatcher module and affected regressions.
+- Red: `TYPE` was treated as an unknown external command; the help route was
+  absent.
+- Fix: add the internal TYPE module, virtual path resolution and byte-exact
+  output. Register direct/external shared help and the bare HELP catalogue.
+- Green: binary/space-path, missing operand/file, and shared help tests pass.
+- A missing file initially surfaced the host OS text; it was normalized to the
+  specified `The system cannot find the path specified.` command error.
+- Green final: invocation 55/55, session 50/50, Clippy clean, and diff check
+  clean.
+- Next action: add the next smallest filesystem command, likely single-file
+  DELETE/ERASE or `DIR /B`; keep COPY option semantics separate.
+
+## Current item: `DIR /B`
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/dir.md`.
+Status: **done**.
+
+- Selection: DIR /B is the smallest useful directory command and provides the
+  listing primitive needed before delete, copy and move wildcard work.
+- Scope: one directory or filename pattern, bare case-folded output, hidden-dot
+  omission, direct/external help and basic path errors.
+- Red: `DIR /B` followed host `/usr/bin/dir` instead of an internal command.
+- Fix: add the internal DIR /B module, reuse shared wildcard matching, and list
+  one directory with bare sorted names and virtual path resolution.
+- Green: directory, quoted path, filename wildcard and missing-path tests pass;
+  direct/external help is byte-identical. Session tests pass 51/51 and
+  invocation tests pass 57/57.
+- Next action: add the first non-recursive DEL/ERASE single-file subset, or
+  continue DIR with another independently specified switch.
+
+## Current item: single-file DEL/ERASE
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/del.md`.
+Status: **done**.
+
+- Selection: a single regular-file deletion is the smallest destructive
+  filesystem behavior after TYPE and DIR /B.
+- Scope: one quoted or unquoted virtual path, DEL and ERASE aliases, shared
+  help, missing input/path errors, and directory refusal. Wildcards and flags
+  remain unsupported.
+- Red: both names reached external resolution and produced status 9009.
+- Fix: add one internal DEL/ERASE module using virtual path resolution and
+  symlink_metadata; only regular files may be deleted.
+- Green: aliases, quoted/case-insensitive paths, missing inputs/files and
+  directory refusal pass. Four help routes are byte-identical. Session tests
+  pass 52/52 and invocation tests pass 59/59.
+- Next action: add the single-file MOVE/rename subset before broad COPY flags.
+
+## Current item: single-file MOVE
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/move.md`.
+Status: **done**.
+
+- Selection: MOVE provides immediate rename/move usability after single-file
+  DELETE while avoiding COPY's overwrite and text/binary flag matrix.
+- Scope: one regular source, one target, existing-directory destination,
+  no-overwrite safety, same filesystem, measured success line and shared help.
+- Red: MOVE was not registered internally and returned status 9009.
+- Fix: add exact two-operand parsing, regular-file checks, existing-directory
+  destination handling, same-filesystem rename and no-overwrite protection.
+- Green: rename, directory destination and overwrite refusal pass; shared help
+  is byte-identical.
+- Next action: add the single regular-file COPY subset.
+
+## Current item: single-file COPY
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/copy.md`.
+Status: **done**.
+
+- Selection: complete the core TYPE/DIR/DEL/MOVE/COPY usability set.
+- Scope: one regular source, one regular or directory target, byte-exact
+  copying, measured success output, non-interactive overwrite and self refusal.
+- Red: COPY was not internally registered and returned status 9009.
+- Fix: add one byte-copy module, share quote-aware file operand parsing with
+  MOVE, support directory destinations and protect self/symlink targets.
+- Green: binary bytes, overwrite, directory target, self refusal and shared
+  help pass.
+- Core usability set now covers TYPE, DIR /B, DEL/ERASE, MOVE and one-file
+  COPY. Broader flags and wildcard behavior remain explicitly open.
+
+## Current item: single-pattern COPY wildcard
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/copy.md`.
+Status: **done**.
+
+- Specification delta: one source wildcard may copy regular-file matches into
+  one existing directory.
+- Task: require sorted matching, per-name output, aggregate count, no-match
+  failure and no destination-file interpretation.
+- Red: wildcard names were treated as literal missing paths.
+- Fix: split source directory/pattern, enumerate regular-file matches in
+  case-folded order, require an existing target directory and reuse the
+  protected one-file copy routine.
+- Green: two matches copy in stable order, no-match reports the file error,
+  and the existing single-file COPY tests remain green.
+- Next action: widen another independently specified filesystem operation.
+
+## Current item: FOR/IF parameter help
+
+Specs: command-owned help pages for FOR and IF. Status: **done**.
+
+- Both help strings now explain each accepted syntax form and parameter.
+- Tests assert parameter coverage for `%x`, FOR modes/options and all IF
+  conditions/modifiers/operators/blocks.
+- Direct and external HELP remain byte-identical through command-owned sources.
+
+## Current item: parameter-complete command help
+
+Spec: command-owned help policy. Status: **done for all current commands**.
+
+- Audit covered CD, ECHO, SET, EXIT, CALL, GOTO, SHIFT, REM, TYPE, DEL/ERASE,
+  COPY, MOVE, SETLOCAL/ENDLOCAL, DIR, FOR and IF.
+- Every accepted positional operand, simple flag and recognized state option is
+  now accompanied by a short meaning; service-blocked accepted options remain
+  explicitly labeled.
+- Runtime tests cover command-owned dispatch and detailed parameter presence
+  for the complex FOR, IF and DIR help pages.
+
+## Current item: COPY help drift
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/copy.md`.
+Status: **done**.
+
+- Runtime help incorrectly grouped source wildcards under unsupported behavior
+  although one pattern into an existing directory is implemented.
+- Fix: describe `source`, `target`, `*`/`?` and directory-target behavior, and
+  narrow the open list to switch/wildcard-destination cases.
+
+## Current item: XCOPY reuse boundary
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/xcopy.md`.
+Status: **done; specification/prerequisite only**.
+
+- XCOPY owns traversal, directory creation, filtering, prompts and summaries.
+- Shared filesystem enumeration and the existing COPY file primitive remain
+  mandatory reuse points; no host `cp` fallback or parallel path engine.
+- `copy_one` is now `pub(super)` for a future XCOPY module. No XCOPY behavior
+  was claimed or implemented in this step.
+
+## Architecture decision: standardized command modules
+
+Specs: `specifications/04-architecture.md`,
+`specifications/08-command-catalogue-and-utilities/11-native-prefixed-modules.md`
+and `05-command-documentation.md`. Status: **documented**.
+
+- Both built-ins and external modules use a declaration containing name,
+  aliases, simple flags, valued options, help availability and environment
+  presets.
+- Command code owns typed options, runtime help and behavior. Dispatcher code
+  only locates/dispatches.
+- Commands use a common phase split: parse, derive options, query shared
+  filesystem/session services, render through host streams.
+- DIR is the first documented migration candidate; DIRCMD and the remaining
+  modes are not implemented by this architecture change.
+
+- DIR option reference: the local C# implementation establishes the useful
+  typed-option shape and `DIRCMD` override model. The behavior remains subject
+  to version-appropriate reference tests; Wine is not required to implement
+  each option for it to remain in scope.
+
+## Current item: DIR /B /L
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/dir.md`.
+Status: **done**.
+
+- Task: parse `/L` beside `/B` in either order and lowercase display only,
+  retaining original-name case-folded sort and path matching.
+- Red: `/L` was rejected as an unsupported option.
+- Fix: introduce a typed subset `DirOptions { bare, lowercase, target }`;
+  parse `/B` and `/L` independently and lowercase only rendered names.
+- Green: both option orders produce identical lowercase bytes and all existing
+  DIR /B tests remain green.
+
+## Architecture decision: centralized culture formatting
+
+Specs: `specifications/04-architecture.md`,
+`specifications/08-command-catalogue-and-utilities/11-native-prefixed-modules.md`
+and `help/dir.md`. Status: **documented**.
+
+- Rust has no standard locale-aware `DateTime`/number renderer equivalent to
+  .NET `CultureInfo`.
+- DIR and external modules must use a versioned host culture service rather
+  than local `strftime`, environment parsing or copied locale tables.
+- Platform providers may use Windows locale APIs or an explicit Unix
+  provider/fallback; service failure is reported instead of silently switching
+  culture.
+- Next action: add another independent simple DIR flag such as `/D`/wide or
+  detailed-mode presentation after its output spec is fixed.
+
+## Current item: DIR /D wide output
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/dir.md`.
+Status: **done**.
+
+- Task: add a typed wide presentation mode, deterministic 80-column redirected
+  rows, bracketed directories and compatible `/L`, without headers/summaries.
+- Red: `/D` was rejected as unsupported.
+- Fix: retain entry kind, add `wide` to typed options, split bare/wide renderers
+  and use equal-width rows at a deterministic 80-column width.
+- Green: `/D /L` brackets directories, lowercases names and all six DIR
+  regressions pass.
+- Next action: add the next independent presentation or valued flag.
+
+## Current item: DIR /W
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/dir.md`.
+Status: **done**.
+
+- Task: parse `/W` separately but map the current subset to the same wide
+  renderer as `/D`, proving later `/D`-specific behavior can be added without
+  changing the parser.
+- Red: `/W` was rejected as unsupported.
+- Fix: typed `wide` and `columns` flags are parsed independently and currently
+  share the wide renderer.
+- Green: `/W` is byte-identical to `/D`; all seven DIR regressions pass.
+- Next action: add another independent valued/presentation option.
+
+## Current item: terminal width for DIR
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/dir.md`.
+Status: **done**.
+
+- Task: add a shared Unix platform terminal-width query, use it for `/D` and
+  `/W`, and retain 80 columns for redirected/non-terminal output.
+- Fix: `platform::terminal_width` queries attached stdout with `TIOCGWINSZ`;
+  redirected output returns `None`, and DIR keeps the 80-column fallback.
+- Green: unit tests prove supplied widths change column wrapping; integration
+  DIR tests still use the deterministic redirect fallback.
+- Next action: add the next independent presentation option or continue the
+  explicit detailed-output backlog.
+
+## Current item: DIR /4 option state
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/dir.md`.
+Status: **done**.
+
+- Task: parse `/4` into typed options without pretending bare/wide output
+  contains dates; detailed rendering will consume it later.
+- Red: `/4` was rejected as an unknown option.
+- Fix: add `four_digit_year` to typed DIR options and accept it alongside
+  bare/wide modes. Existing renderers intentionally ignore it.
+- Green: bare output remains byte-identical and all eight DIR regressions pass.
+- Next action: add another independently testable DIR option, or detailed
+  metadata/rendering.
+
+## Current item: DIR /C option state
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/dir.md`.
+Status: **done**.
+
+- Task: parse `/C` and `/-C` into a typed `thousand_separator` value while
+  preserving bare/wide bytes. Default remains enabled for later detailed
+  output; the last explicit command-line form wins.
+- Red: both `/C` forms were rejected as unknown.
+- Fix: default `thousand_separator` to true, then apply explicit forms in token
+  order.
+- Green: all combinations preserve current bare output and all nine DIR
+  regressions pass.
+- Next action: add another independently testable presentation flag or
+  detailed metadata rendering.
+
+## Current item: DIR /N format state
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/dir.md`.
+Status: **done**.
+
+- Task: parse `/N` into an independent detailed-layout choice, while preserving
+  currently available output until metadata and culture renderers exist.
+- Red: `/N` was rejected as unsupported.
+- Fix: add `long_format` to typed options. Current bare/wide output remains
+  unchanged until detailed rows have metadata.
+- Green: `/B /N` remains byte-identical and all ten DIR regressions pass.
+- Next action: add another independent state-only flag or begin the detailed
+  metadata service.
+
+## Current item: DIR /P paging state
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/dir.md`.
+Status: **done**.
+
+- Task: parse `/P` into typed state without faking paging; redirected/current
+  output remains byte-identical until the shared terminal pager exists.
+- Red: `/P` was rejected as unsupported.
+- Fix: add `pause` to typed options. It is not used by renderers until a
+  terminal paging service owns prompt/input behavior.
+- Green: redirected output remains byte-identical and all eleven DIR tests
+  pass.
+- Next action: add another state-only option or implement the shared metadata
+  prerequisite.
+
+## Current item: DIR /Q owner state
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/dir.md`.
+Status: **done**.
+
+- Task: parse `/Q` into typed state without inventing an owner string; detailed
+  output remains unchanged until ownership metadata is centralized.
+- Red: `/Q` was rejected as unsupported.
+- Fix: add `show_owner` to typed options. Current renderers deliberately ignore
+  it until shared owner metadata exists.
+- Green: bare output remains byte-identical and all twelve DIR regressions
+  pass.
+- Next action: add another state-only option or implement shared file metadata.
+
+## Current item: DIR /R stream state
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/dir.md`.
+Status: **done**.
+
+- Task: parse `/R` into typed state without attempting native alternate-data
+  stream enumeration before the shared filesystem service supports it.
+- Red: `/R` was rejected as unsupported.
+- Fix: add `show_streams` to typed options. No stream traversal occurs until the
+  filesystem service explicitly owns that operation.
+- Green: bare output remains byte-identical and all thirteen DIR tests pass.
+- Next action: add another state-only option or implement shared metadata and
+  stream services.
+
+## Current item: DIR /X short-name state
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/dir.md`.
+Status: **done**.
+
+- Task: parse `/X` into typed state without fabricating short names; detailed
+  output awaits centralized short-name metadata.
+- Red: `/X` was rejected as unsupported. The old unknown-option regression used
+  `/X`, so it now uses `/Z`.
+- Fix: add `show_short_names` to typed options; no aliases are generated.
+- Green: bare output remains byte-identical and all fourteen DIR regressions
+  pass.
+- Next action: add another state-only option or implement shared metadata.
+
+## Current item: shared directory-entry metadata
+
+Spec: `specifications/06-virtual-paths-and-environment/03-virtual-path-resolution.md`.
+Status: **done**.
+
+- Task: extend the central visible-entry record with size and timestamps while
+  preserving mount visibility. Unsupported platform timestamps remain `None`.
+- Fix: `Drives::entries` now returns size and modified/created/accessed
+  `SystemTime` values from the same metadata lookup used for visibility.
+  Unsupported timestamps are `None`; DIR consumes the central record.
+- Green: the focused unit test verifies file size/type/modified metadata and
+  strict Clippy passes.
+- Next action: add the smallest detailed DIR renderer using this record.
+
+## Current item: initial DIR /N renderer
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/dir.md`.
+Status: **done**.
+
+- Task: use shared entry metadata for one timestamp/type/size/name row. No
+  headers or totals; owner, short names and streams remain state-only.
+- Fix: `/N` now renders shared modified time, `<DIR>` or byte size, and name.
+  A deterministic ISO-like UTC fallback honors `/4`; `/C` groups file sizes.
+- Green: detailed metadata and existing `/B /N` compatibility tests pass.
+- Next action: add detailed headers/totals or valued DIR options.
+
+## Current item: DIR /N summaries
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/dir.md`.
+Status: **done**.
+
+- Task: append file/directory counts and total regular-file bytes to `/N`.
+  Keep free bytes explicitly unavailable.
+- Fix: count the same visible entries used for rendering; apply `/C` grouping
+  to total bytes and append two summary rows.
+- Green: `/N` rows plus file/directory counts and byte total pass; `/B /N`
+  remains summary-free.
+- Next action: add the volume/path header or the shared free-space service.
+
+## Current item: DIR available-byte summary
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/dir.md`.
+Status: **done**.
+
+- Task: obtain free/available bytes through central platform volume metadata
+  for the resolved directory, and append it to the `/N` directory summary.
+- Fix: Unix `platform::available_bytes` uses `statvfs`; `Drives` resolves the
+  virtual directory first. `/N` formats the value through the existing
+  thousand-separator helper.
+- Green: detailed output now includes `bytes free`; focused test passes.
+- Next action: add volume label/serial or entry metadata ownership.
+
+## Backlog: migrate internal command help
+
+Specs: `specifications/08-command-catalogue-and-utilities/05-command-documentation.md`
+and `13-command-flag-workflow.md`. Priority: **medium**.
+
+- Goal: move each internal command's runtime `HELP_TEXT` beside its parser and
+  behavior; `interpreter/help.rs` becomes lookup/dispatch only.
+- Sequencing: one command per bounded item, preferably after its current
+  correctness work stabilizes and before another major option expansion.
+- Acceptance: the command declaration supplies accepted options, direct `/?`
+  and external `HELP` remain byte-identical, and `help.rs` retains no duplicate
+  text for the migrated command.
+- Suggested order: DIR first because its option surface is active and drift has
+  already occurred, then FOR/IF and the smaller built-ins.
+
+- Migration complete for the current help catalogue: FOR, IF, CD/CHDIR, ECHO,
+  SET, EXIT, CALL, SETLOCAL/ENDLOCAL, GOTO, SHIFT, REM, TYPE, DIR, DEL/ERASE,
+  MOVE and COPY now own their runtime text. `help.rs` retains only the command
+  catalogue, lookup and generic unknown-topic behavior.
+
+## Current item: migrate DIR help
+
+Spec: `specifications/08-command-catalogue-and-utilities/05-command-documentation.md`.
+Status: **done; expanded to all current internal commands**.
+
+- Task: move DIR's runtime text from `interpreter/help.rs` to `interpreter/dir.rs`
+  without changing bytes; central help only dispatches to the command-owned
+  constant.
+- Follow-up for FOR and IF: after migration, expand each command-owned page
+  with one explanation per accepted form/parameter and a capability-status
+  label, deriving it from the command declaration.
+- Green: all 21 help-focused regressions pass and strict Clippy is clean.
+
+## Current item: default detailed DIR
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/dir.md`.
+Status: **done**.
+
+- Reported delta: plain `DIR` still emits the old unimplemented diagnostic
+  despite the `/N` renderer being available.
+- Task: default to the detailed renderer unless `/B`, `/D` or `/W` explicitly
+  selects another presentation.
+- Fix: absent presentation switches imply `long_format`; `/Q` and `/X` now
+  naturally select detailed mode as required by the Windows observation.
+- Green: plain DIR equals explicit `/N` body output, and `/Q /X` returns a
+  successful detailed listing.
+
+## Current item: synchronized DIR runtime help
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/dir.md`.
+Status: **done**.
+
+- Reported stale text described only `/B` and claimed detailed listing open.
+- Fix: runtime help now lists default detailed, `/B`, `/D`, `/W`, `/N`, `/4`,
+  `/C`, `/-C`, `/L`, `/P`, `/Q`, `/R` and `/X`, and distinguishes recognized
+  but service-blocked flags from implemented output.
+- Policy correction: runtime `/?` must enumerate every currently accepted
+  flag, including flags whose output capability is still service-blocked.
+- General help policy requires every accepted parameter to appear with an
+  explicit working or recognized-open status. Not-yet-accepted target options
+  stay in specs but are omitted from runtime help.
+
+## Spec refinement: modern DIR reference
+
+Source: Microsoft Windows `dir` command reference. Status: **documented**.
+
+- Runtime `/?` remains an accepted-subset inventory, not a transcript of the
+  full Windows help.
+- Modern target details added: `/B` overrides `/W`, `/L` target is lowercase
+  unsorted, multiple filename operands, and `/A` conjunctive/negated values.
+- Current `/L` still sorts, so this is now an explicit implementation delta.
+
+## Current item: DIR /L unsorted order
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/dir.md`.
+Status: **done**.
+
+- Task: stop case-fold sorting when `/L` is present while retaining the
+  existing sorted order for ordinary DIR /B.
+- Fix: sorting is skipped in lowercase mode, preserving enumeration order;
+  non-`/L` output retains case-insensitive sort.
+- Green: unit test proves input order is preserved, integration tests prove
+  lowercase and option-order equivalence, and all seventeen DIR tests pass.
+
+## Source policy: command documentation
+
+Spec: `specifications/05-compatibility-and-sources.md`.
+Status: **done**.
+
+- Unmeasured command behavior starts from the Microsoft Windows Commands page.
+- Direct native-Windows measurements take precedence when available.
+- Wine remains secondary and cannot override the Microsoft/native-Windows
+  baseline.
+
+## Current item: DIR /N directory header
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/dir.md`.
+Status: **done**.
+
+- Task: prefix `/N` with the centrally resolved virtual directory path and one
+  blank line, while keeping `/B` header-free.
+- Fix: resolve `shown(directory)` once and prepend ` Directory of ...`.
+- Green: `/N` contains header, blank line, rows and summaries; `/B` remains
+  header-free.
+- Next action: add volume label/serial or shared free-space metadata.
+
+## Spec correction: volume identity follows resolved target
+
+Spec: `specifications/06-virtual-paths-and-environment/10-volume-identity.md`.
+Status: **documented, not implemented**.
+
+- Correction: aliases/mappings to the same underlying volume share native
+  label/serial; a nested target on another filesystem changes volume identity.
+- Windows reference: OS volume serial/label come from
+  `GetVolumeInformation`; `GetVolumePathName` follows junction/mounted-folder
+  chains. The serial is not the physical disk manufacturer's serial and is not
+  FAT/NTFS-only at the API boundary.
+- Usability correction: every resolved mount gets a displayed 32-bit serial.
+  UUID/device identity is preferred; network/FUSE/tmpfs/overlay falls back to a
+  versioned hash of mount/filesystem identity or boot identity plus `st_dev`.
+- Version 1 UUID presentation uses the final 32-bit canonical UUID group
+  directly, preserving easy lookup against `blkid` and `/dev/disk/by-uuid`.
+
+## Spec: virtual volume identity
+
+Spec: `specifications/06-virtual-paths-and-environment/10-volume-identity.md`.
+Status: **documented, not implemented**.
+
+- Label precedence: explicit virtual override, platform label, mapped root
+  basename, drive letter, unavailable.
+- Serial precedence: explicit override, platform serial, stable UUID/device
+  identity, versioned hash of mapping identity, unavailable.
+- UUID/PARTUUID truncation is forbidden; the complete persistent identity is
+  hashed. Generated labels are not stored, while explicit labels and serials
+  survive native rename or remap changes according to configured lifetime.
+
+## Current item: DIR detailed-mode diagnostic
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/dir.md`.
+Status: **done**.
+
+- Reported delta: `DIR /Q /X` uses the misleading `without /B` message even
+  though both flags are recognized.
+- Task: reserve an explicit detailed-renderer diagnostic for recognized option
+  sets that lack `/B`, `/D` or `/W`.
+- Red: `DIR /Q /X` incorrectly said `DIR without /B is not supported yet.`
+- Fix: separate the detailed-renderer blocker from the multiple-path grammar
+  error.
+- Green: recognized detail options now report `DIR detailed output is not
+  implemented yet.`; all fifteen DIR regressions pass.
+
+## Backlog: DIR detailed output
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/dir.md`.
+Status: **pending, explicitly tracked**.
+
+- Deliverables: volume label/serial header, `Directory of` path, detailed entry
+  rows, file/directory totals, byte/free-byte summary and locale formatting.
+- Prerequisites: typed filesystem metadata, volume metadata service,
+  culture-formatting service and terminal dimensions/paging service.
+- Scope boundary: `/B` remains header/summary-free; `/D` and `/W` gain the
+  selected non-bare header/summary behavior only when that layer is ready.
+
+## Current item: shared mount-aware enumeration
+
+Spec: `specifications/06-virtual-paths-and-environment/03-virtual-path-resolution.md`.
+Status: **done**.
+
+- Reported architectural concern: path resolution is central, but DIR, COPY
+  and DEL duplicated native `read_dir` plus mount-visibility logic.
+- Task: add one `Drives` enumeration service and migrate those commands.
+  Command-specific wildcard and file-kind rules remain local.
+- Fix: `Drives::entries` now performs native enumeration plus child-path
+  mount/exclusion visibility checks. DIR, COPY and DEL consume it; their
+  wildcard, dot-hidden and file-kind policies remain command-specific.
+- Green: all 68 invocation regressions pass, including the hidden mount case.
+  The TREE/other-module ABI callback is still an explicit future prerequisite;
+  no external command may implement an independent native-root traversal.
+
+## Current item: module filesystem callback
+
+Spec: `specifications/08-command-catalogue-and-utilities/11-native-prefixed-modules.md`.
+Status: **done**.
+
+- Specification delta: interface version 2 must expose central mount-aware
+  directory enumeration to native command modules without native paths.
+- Task: append a C-stable enumerate callback and visitor kind contract, wire it
+  to `Session`/`Drives::entries`, bump the module markers, and preserve HELP
+  behavior and loader regressions.
+- Fix: the main context is version 2 while the independent filesystem service
+  begins at version 1. HELP.EXE rejects a missing or incompatible service,
+  providing an end-to-end check that the loader supplies a valid service
+  pointer without coupling HELP to enumeration.
+- Green: loader and HELP regressions pass with strict Clippy.
+
+## Architecture decision: module-owned help and shared parsing
+
+Specs: `specifications/04-architecture.md`,
+`specifications/08-command-catalogue-and-utilities/05-command-documentation.md`,
+`11-native-prefixed-modules.md` and the workflow spec. Status: **documented**.
+
+- External command modules own their flag declaration, command-specific
+  behavior and runtime help text.
+- Common argument splitting, quoting, flag detection, unknown-option handling
+  and parsed argument values are supplied as an optional versioned host
+  service; raw arguments remain available for exceptional grammars.
+- The generic filesystem service grows centrally from command needs. Modules
+  never receive native roots or command-specific backdoors.
+- Existing internal shared help remains transitional; new external modules do
+  not duplicate runtime text in the host.
+
+## Current item: shared module argument parser
+
+Spec: `specifications/08-command-catalogue-and-utilities/11-native-prefixed-modules.md`.
+Status: **done**.
+
+- Task: add an independently versioned optional argument service to
+  `ModuleContext`, classify existing host-split tokens against declared flags,
+  and make HELP.EXE consume it as the first contract user.
+- Scope: positional, `/?`, known one-letter flags and unknown slash tokens;
+  repeated/value policies remain explicit follow-up work.
+- Fix: a separately versioned `ModuleArguments` service classifies already
+  host-split tokens. HELP.EXE is the first consumer and maps `/?` to the bare
+  help catalogue while retaining unknown slash tokens as topics.
+- Green: HELP topic, unknown-option and `HELP.EXE /?` regressions pass; strict
+  Clippy is clean. Repeated flags and valued options remain open.
+
+## Current item: module filesystem read callback
+
+Spec: `specifications/08-command-catalogue-and-utilities/11-native-prefixed-modules.md`.
+Status: **done**.
+
+- Specification delta: the filesystem service must mediate regular-file reads,
+  not only directory enumeration.
+- Task: add a bounded chunk-callback read operation to the independently
+  versioned service and require HELP.EXE to reject older/missing revisions.
+- Fix: filesystem service version 2 supplies `read_file` beside
+  `enumerate_directory`. Reads are capped to 16 KiB callback chunks, resolve
+  only through the virtual path service, reject symlinks/non-files and expose
+  no native path.
+- Contract: HELP.EXE now requires both operations from the compatible service,
+  proving the loader supplies a generic filesystem service rather than a
+  command-specific enumeration field.
+- Green: TYPE byte-copy, HELP module, loader and strict Clippy checks pass.
+- Architecture correction: filesystem access is exposed through one
+  versioned `ModuleFilesystem` service pointer on `ModuleContext`, not as
+  unrelated operation fields. Directory enumeration is currently its first
+  operation; future metadata/open/read/write operations extend this service.
+- Fix: ABI and module markers use version 2. The loader supplies the
+  session-backed service; enumeration delegates to the shared mount-aware
+  `Drives::entries` implementation and returns borrowed names plus stable kind
+  codes. No native path crosses the ABI.
+- Green: module-loader and HELP-focused tests plus strict Clippy pass.
+
+## Current item: mount-hidden DIR entries
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/dir.md`.
+Status: **done**.
+
+- Reported delta: a native entry covered by a deeper hidden/replacement mount
+  is listed under the parent directory although the Windows path cannot be
+  resolved.
+- Task: require `DIR /B` entries to pass virtual-path visibility resolution.
+- Red: a physical `/home` appeared as `home` under `C:\` despite `C:\home=`.
+- Fix: resolve the shown directory and each child Windows path through the
+  mount table before including a native directory entry.
+- Green: the hidden mount test and existing DIR /B tests pass.
+- Next action: widen another independently specified filesystem operation.
+
+## Current item: single-pattern DEL wildcard
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/del.md`.
+Status: **done**.
+
+- Specification delta: one filename wildcard may delete matching regular files
+  in one directory while skipping directory and symlink matches.
+- Task: protect selection and aliases with disposable tests, then reuse the
+  shared wildcard matcher.
+- Red: wildcard DEL was rejected as unsupported before resolution.
+- Fix: enumerate one directory, sort regular-file matches case-insensitively,
+  skip directories/symlinks and delete silently; no regular matches preserve
+  status 0.
+- Green: wildcard alias selection and all prior single-file DEL tests pass.
+- Next action: widen another independently specified filesystem command.
+
+## Current item: reject unsupported DIR options
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/dir.md`.
+Status: **done**.
+
+- Reported delta: `DIR /B /X` treats `/X` as a path and prints a path error.
+- Task: require explicit option diagnostics before path resolution, preserving
+  the supported `/B` position flexibility.
+- Red: `DIR /B /X` produced `The system cannot find the path specified.`
+- Fix: tokenize `/B` and the path independently; reject every other slash
+  option before virtual path lookup.
+- Green: the unsupported-option regression and existing DIR /B tests pass.
+- Next action: resume the next filesystem command after the focused correction.
+
+## Current item: Linux cmd-module loader prototype
+
+Spec: `specifications/08-command-catalogue-and-utilities/11-native-prefixed-modules.md`
+and the blocked HELP prerequisite. Status: **done on Unix, prototype only**.
+
+- Scope: Linux/Unix `dlopen`/`dlsym` of an already recognized cmd module,
+  resolving the existing marker and argumentless execute symbol, then
+  returning its status. Do not design the future context/stream ABI, do not
+  dispatch HELP, and do not expose arbitrary unrecognized files as loadable.
+- Planned checks: baseline module/dos-directory focused suites; add an isolated
+  test that loads the built `cmd.exe`, verifies execute status, rejects an
+  unrecognized file, and checks replacement after unload; rerun the same
+  suites plus clippy.
+- Next action: establish the bounded baseline, then add the focused loader test.
+- Baseline:
+  `bash scripts/test-focused.sh --test dos_directory --test build_recovery
+  --test invocation` passed: build_recovery 1/1, dos_directory 10/10,
+  invocation 51/51.
+- Red:
+  `cargo test --offline --locked --test module_loader` failed because the
+  loader module did not exist.
+- Fix: add `module_loader.rs`, reject files unless `module_file::is_cmd`
+  recognizes them, load with `dlopen(RTLD_NOW | RTLD_LOCAL)`, resolve the
+  existing cmd execute symbol, call it, and close the handle through RAII.
+- Green:
+  the two loader tests pass: existing `cmd.exe` loads and returns 1; an
+  unrecognized file and a replaced formerly-valid file are rejected with
+  `InvalidData`. The bounded suite passed build_recovery 1/1, dos_directory
+  10/10, invocation 51/51 and module_loader 2/2.
+  Clippy completed with the existing module_file warning;
+  `git diff --check` and rustfmt passed.
+- Review: this proves Unix loading and unload/revalidation. It does not provide
+  a generic command ABI, arguments/context/streams, dispatch, caching policy,
+  Windows/macOS loading, or a HELP module.
+- Next action: design a minimal versioned generic ABI and integrate one command
+  dispatch in a separate step; HELP stays blocked until then.
+
+## Current item: batch `FOR %%i`
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/for.md`.
+Status: **done on Linux**.
+
+- Windows/DOS evidence: batch files use `%%i` where the command line uses
+  `%i`; the existing batch expansion layer already turns `%%` into `%` before
+  command parsing.
+- Scope: verify and repair the integration of that expansion with the FOR
+  parser and execution for literal sets and compound bodies. Keep modifiers,
+  wildcards, parenthesised bodies and all other batch-specific FOR behavior
+  unchanged.
+- Planned checks: baseline parser/session/reference/invocation suites; add a
+  real `.bat` invocation case and confirm it is red if integration is missing;
+  implement the smallest parser/expansion fix and rerun.
+- Next action: establish the baseline, then add the batch integration test.
+- Baseline:
+  `timeout --kill-after=5s 180s bash scripts/test-focused.sh --test session
+  --test command_line --test reference --test invocation` passed: command_line
+  27/27, invocation 50/50, reference 10 plus 3 ignored, session 35/35.
+- Verification result: no red test was produced because the new real `.bat`
+  regression `batch_for_uses_double_percent_variables` passed immediately.
+  Existing batch percent expansion already converts `%%` to `%` before FOR
+  parsing, and FOR substitution is case-sensitive for `%i` versus `%I`.
+- Fix: no implementation change was needed. The documented “Batch %%x
+  unsupported” limitation was corrected.
+- Green: the focused invocation test passed. The bounded runner passed
+  command_line 27/27, invocation 51/51, reference 10 plus 3 ignored, and
+  session 35/35.
+  Clippy completed with the existing `src/module_file.rs:54` warning.
+  `git diff --check` passed.
+- Limits: only basic literal/compound `%%x` integration is verified here;
+  modifiers and grouped/multiline bodies remain unsupported.
+- Next action: continue with the next evidenced FOR behavior or another
+  command family.
 
 ## Current item: `GOTO` outside a batch file
 

@@ -12,7 +12,10 @@ pub fn is_label(line: &[u8]) -> bool {
 pub fn name(text: &[u8]) -> &[u8] {
     let text = text.trim_ascii_start();
     let text = text.strip_prefix(b":").unwrap_or(text);
-    let end = text.iter().position(u8::is_ascii_whitespace).unwrap_or(text.len());
+    let end = text
+        .iter()
+        .position(u8::is_ascii_whitespace)
+        .unwrap_or(text.len());
     &text[..end]
 }
 

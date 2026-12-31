@@ -95,6 +95,10 @@ A mount shows a native directory at a virtual location: a drive root (`A:\`)
 or a directory below one (`C:\Users`). `-m` accepts the same, for example
 `-m C:\Users=/home`; `-m c=/foo/bar` remains short for `C:\`.
 
+Volume label and serial overrides follow the virtual-volume identity,
+fallback and mutation rules in
+[virtual volume identity](../06-virtual-paths-and-environment/10-volume-identity.md).
+
 - A mount hides whatever its location would otherwise contain; the deepest
   mount wins. It works whether or not that directory exists on disk.
 - An empty value (`C:\home=`, also with `-m`) means there is nothing at that

@@ -29,6 +29,7 @@ fn home_directory() -> Option<PathBuf> {
 }
 
 pub struct Session {
+    dos_directory: PathBuf,
     pub variables: Variables,
     /// Folded names of the variables that differ from the inherited environment.
     pub(super) changed: BTreeSet<Vec<u8>>,
@@ -56,6 +57,8 @@ pub struct Session {
     leaving_batch: bool,
     /// Set once the session has to end.
     exit: Option<i32>,
+    /// Raw host-split arguments of the currently executing external module.
+    module_arguments: Vec<Vec<u8>>,
 }
 
 impl Session {
@@ -70,9 +73,13 @@ impl Session {
             Drives::new(context.mounts.clone(), start.as_deref(), home.as_deref())
                 .map_err(io::Error::other)?;
         let native_path = env::var_os(PATH_VARIABLE);
-        let imported_path =
-            search_path::import(native_path.as_deref(), &context.mounts, &context.dos_directory)?;
+        let imported_path = search_path::import(
+            native_path.as_deref(),
+            &context.mounts,
+            &context.dos_directory,
+        )?;
         let mut session = Self {
+            dos_directory: context.dos_directory.clone(),
             variables,
             changed: BTreeSet::new(),
             initial_native_path: imported_path.native,
@@ -88,6 +95,7 @@ impl Session {
             jump: None,
             leaving_batch: false,
             exit: None,
+            module_arguments: Vec::new(),
         };
         if let Some(warning) = warning {
             // There is no other place to report that standard error is closed.
@@ -103,9 +111,14 @@ impl Session {
         }
         if imported_path.native_dos_omitted {
             // There is no other place to report that standard error is closed.
-            let _ = writeln!(io::stderr(), "DOS directory cannot be represented in native PATH.");
+            let _ = writeln!(
+                io::stderr(),
+                "DOS directory cannot be represented in native PATH."
+            );
         }
-        session.variables.set(PATH_VARIABLE.as_bytes(), imported_path.windows.as_bytes());
+        session
+            .variables
+            .set(PATH_VARIABLE.as_bytes(), imported_path.windows.as_bytes());
         session.set_home_variables(&context.mounts, home);
         session.update_current_directory();
         session.set_status(0);
@@ -115,13 +128,16 @@ impl Session {
     /// Lets `%CD%` follow the current drive and directory.
     pub fn update_current_directory(&mut self) {
         let directory = self.drives.current().to_string();
-        self.variables.set_dynamic(CURRENT_DIRECTORY_VARIABLE, directory.into_bytes());
+        self.variables
+            .set_dynamic(CURRENT_DIRECTORY_VARIABLE, directory.into_bytes());
     }
 
     /// Tells where the home directory of the user is, as Windows does. Without a
     /// mount that shows it, the variables are removed.
     fn set_home_variables(&mut self, mounts: &MountTable, home: Option<PathBuf>) {
-        let shown = home.and_then(|home| mounts.windows_path(&home)).unwrap_or_default();
+        let shown = home
+            .and_then(|home| mounts.windows_path(&home))
+            .unwrap_or_default();
         // A Windows path starts with its drive: a letter and a colon.
         let (drive, path) = shown.split_at(shown.len().min(2));
         self.set_variable(b"HOMEDRIVE", drive.as_bytes());
@@ -138,7 +154,10 @@ impl Session {
     /// changed keep their inherited names, even those that differ only in case.
     pub fn apply_environment(&self, command: &mut Command) -> Result<(), &'static str> {
         for (name, _) in env::vars_os() {
-            if self.changed.contains(&fold(&platform::into_bytes(name.clone()))) {
+            if self
+                .changed
+                .contains(&fold(&platform::into_bytes(name.clone())))
+            {
                 command.env_remove(name);
             }
         }
@@ -167,7 +186,10 @@ impl Session {
         if let Some((name, _)) = self.variables.entry(PATH_VARIABLE.as_bytes()) {
             command.env_remove(platform::to_os(name));
         }
-        let current = self.variables.get(PATH_VARIABLE.as_bytes()).unwrap_or_default();
+        let current = self
+            .variables
+            .get(PATH_VARIABLE.as_bytes())
+            .unwrap_or_default();
         if current.is_empty() {
             command.env_remove(PATH_VARIABLE);
         } else {
@@ -205,6 +227,10 @@ impl Session {
         self.command_succeeded
     }
 
+    pub(crate) fn is_dos_command_file(&self, path: &std::path::Path) -> bool {
+        path.parent() == Some(self.dos_directory.as_path())
+    }
+
     pub fn set_command_succeeded(&mut self, succeeded: bool) {
         self.command_succeeded = succeeded;
     }
@@ -234,6 +260,18 @@ impl Session {
 
     pub fn exit_status(&self) -> i32 {
         self.exit.unwrap_or(self.status())
+    }
+
+    pub(crate) fn set_module_arguments(&mut self, arguments: &[Vec<u8>]) {
+        self.module_arguments = arguments.to_vec();
+    }
+
+    pub(crate) fn clear_module_arguments(&mut self) {
+        self.module_arguments.clear();
+    }
+
+    pub(crate) fn module_arguments(&self) -> &[Vec<u8>] {
+        &self.module_arguments
     }
 
     /// Writes to standard output at once, so that it stays in order with the

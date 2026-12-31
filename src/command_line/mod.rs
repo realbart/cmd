@@ -21,6 +21,8 @@ pub fn without_echo_suppression(mut text: &[u8]) -> &[u8] {
 #[derive(Clone, Debug)]
 pub enum Node {
     Command(Command),
+    /// Help for one command, rendered by the shared help registry.
+    Help(&'static [u8]),
     /// A condition and its parenthesised true and optional false blocks.
     If {
         condition: IfCondition,

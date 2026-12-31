@@ -1,8 +1,8 @@
 # IF
 
-**Priority:** DOS 6.22 subset; default target: modern Windows. **Status:** Research draft;
-not implemented. The Windows 95 help screen has been observed; behavior is
-not yet independently verified.
+**Priority:** DOS 6.22 subset; default target: modern Windows. **Status:**
+Partially implemented. The Windows 95 help screen has been observed; the
+remaining behavior is not yet independently verified.
 
 Conditionally execute a command. DOS-era forms test file existence, string
 equality or the current error level; `NOT` reverses a test.
@@ -33,6 +33,21 @@ unquoted decimal or hexadecimal operands numerically when both parse, and
 otherwise compare their byte strings. `CMDEXTVERSION n` compares its threshold
 with the interpreter's fixed command-extension version 2. Wildcards, device
 rules and extension toggling remain unsupported.
+
+Runtime `IF /?` uses command-owned text in `interpreter/if.rs`; `HELP IF` and
+`HELP.EXE IF` produce the same bytes. The text explains every accepted
+condition and parameter (`NOT`, `EXIST`, `ERRORLEVEL`, `DEFINED`,
+`CMDEXTVERSION`, `/I`, comparison operators, parenthesised bodies and `ELSE`)
+and labels unsupported syntax.
+
+## Still open
+
+- Ordinary non-parenthesised command bodies and their operator ownership.
+- Exact malformed-syntax and `IF /?` stream/error-level behavior.
+- `EXIST` wildcards and device/path rules beyond ordinary mapped paths.
+- Numeric overflow and overflow fallback behavior.
+- Extension enable/disable integration; the current extension version is fixed.
+- Reference-backed tests for every implemented condition and profile difference.
 
 **Acceptance:** Bounded batch tests cover each condition, `NOT`, true and
 false branches, error-level thresholds, missing files and malformed syntax.

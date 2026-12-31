@@ -22,7 +22,10 @@ prefix is a size target to investigate, not an assumed achievable size on
 every platform. The layout must identify its version, target, payload
 location and length without assuming a fixed size for every future version.
 Only explicitly trusted artifacts are loaded into the interpreter; extension
-and filename alone establish neither trust nor format.
+and filename alone establish neither trust nor format. On Unix a native
+command module must not have any execute permission bit set (`0o111`). If it
+does, the file is an executable host command and follows native execution
+(including a future Windows/Wine integration) rather than the module loader.
 
 ## Division of work and module contract
 
@@ -37,6 +40,42 @@ General work lives there, so that no module implements it again: for example
 splitting arguments, parsing switches, showing `/?` help, expanding wildcards,
 resolving virtual paths and reporting errors. A module only defines which
 parameters it has and what they mean.
+
+Argument parsing is an optional host service rather than a copy of the lexer
+in every command. A module declares the command flags and their value rules;
+the host then offers a versioned argument-set service with original spelling,
+positionals, detected `/?`, flag presence and values. Modules that require
+command-specific grammar may decline the service and parse their raw
+arguments, but must not reimplement the common rules for quoting, option
+recognition, repeated flags or unknown-option reporting where the shared
+parser can express them. The service remains available for internal commands
+later too, so external and internal implementations do not develop separate
+parsing conventions.
+
+A command declaration describes the command name, accepted simple flags,
+valued options, aliases, help availability and whether an environment preset
+such as `DIRCMD` participates. The same declaration format is usable by
+built-ins and modules; the loader/export mechanism may differ, but option
+meaning and parsing must not.
+
+The first argument-service operation classifies the host-split tokens. A
+module supplies its accepted single-letter flags and receives each token as
+positional, `/?`, known flag, or unknown flag, retaining the original bytes.
+Unknown flags are reported as part of the parsed result; command-specific
+grammar decides whether to continue or fail. Raw `argument_count`/`arguments`
+remain available for modules with nonstandard grammars.
+
+Filesystem capabilities grow only through the versioned filesystem service on
+the context. New commands must not obtain native paths or open host files
+directly. If an operation is missing, add the smallest operation and ownership
+contract to the service and its ABI version; do not add a command-specific
+backdoor to `Session` or expose platform adapters to modules.
+
+Formatting capabilities belong to a separate versioned culture service in the
+module context. A module can request short date, short time, integer grouping
+or selected number formatting and receives bytes plus the host-selected
+encoding. Date/time metadata comes from the session/filesystem service; the
+module never reads native locale state directly.
 
 `cmd.exe` and `command.com` are ordinary external commands with little code.
 Their `execute` parses their own parameters (such as `/c`, `/k` and `/d`) with
@@ -56,6 +95,42 @@ its name is needed. How the context is handed over is still to be designed.
 **Temporary, during development only:** until the loader exists, `bat` handles
 `cmd` and `command` itself. The step that delivers the loader removes this; it
 is not part of the finished product.
+
+Current prototype status on Unix: recognized command modules are opened with
+`dlopen`, their command-specific marker and execute symbol are checked, and the
+handle is closed after use. Interface version 1 provides UTF-8/byte arguments
+and a HELP-specific host callback. This is sufficient for the selected
+external HELP proof. It is not yet the full session/stream ABI and does not
+change the temporary handling of `cmd`/`command`.
+
+Interface version 2 adds a host-owned, versioned filesystem service pointer to
+`ModuleContext`. All module filesystem interaction goes through this service;
+the operation list is attached to the service rather than as unrelated fields
+on the session context. Modules check the service's ABI version before using
+it. The filesystem service has its own version, independent of the module
+context version. Native paths are never exposed across the ABI.
+
+The first operation in that service is directory enumeration. A module passes
+a Windows path and receives visible virtual entries through a callback. The
+host resolves mounts, exclusions and case-collisions:
+
+- Input path and returned names are byte spans; names visible in the Windows
+  view are valid text in the selected module encoding contract.
+- Each entry reports a stable kind: regular file, directory, symlink or other.
+- Non-zero callback status stops enumeration.
+- The host reports path, permission and iteration errors to the session and
+  returns a failure status; modules do not reconstruct host diagnostics.
+- TREE and later utilities must use this service rather than reading native
+  roots or reimplementing virtual-path visibility.
+
+The second operation is regular-file reading. It accepts a Windows path and
+delivers borrowed chunks to a module callback. The host resolves the virtual
+path, rejects non-regular and symlink targets, and reports path/permission/read
+errors through the session. Chunk callbacks are bounded in size and may stop
+the read by returning non-zero. Modules must not retain chunk pointers and
+must not access host files directly.
+
+This remains intentionally narrower than the full session/stream ABI.
 
 ## Loading alternatives to prototype
 
@@ -139,6 +214,9 @@ replacement works on Windows, DOS and Unix shells.
   native payloads. Verify invocation by the product, exact arguments, byte
   streams, errors and exit status. On Unix verify execute bits are absent
   and direct OS execution is refused; measure file sizes.
+- The shipped HELP.EXE proof module must resolve through bare `HELP` and
+  explicit `.EXE` invocation. Product dispatch must reject a same-looking
+  marker outside the discovered DOS command directory.
 - Exercise the chosen loader with relocations, imports, initialization,
   teardown and other features the module contract actually permits. Test
   compatible and incompatible targets, malformed and truncated artifacts,
