@@ -966,6 +966,309 @@ Still open, to be taken up with the work that needs them:
   platform helpers, and add the focused red test before implementation
   (superseded by the resumption next action above).
 
+## Current item: `CALL :label` in batch files
+
+Spec: `specifications/07-command-interpreter-and-batch/04-batch-and-flow-control.md`
+("Round 2 additions"). Status: **done on Linux**.
+
+- Windows 11: `CALL :label args` runs the label as a subroutine: `%0` is
+  `:label`, `%1`... are the arguments, `exit /b n` or `goto :eof` returns to
+  the line after the `CALL`; `CALL :nope` prints the missing-label text, sets
+  the error level to 1 and the batch file continues. `bat` answers
+  "CALL to a label is not supported yet."
+- Approach: the session keeps the text of each running batch file; `CALL
+  :label` runs synchronously (so `call :a & echo b` keeps its order) on a new
+  cursor over that text at the label, with its own arguments and `SETLOCAL`
+  scope (batch depth + 1), and returns where it was called.
+- Scope: only inside a batch file. Outside one the old message stays
+  (unmeasured). `%~f0` modifiers are unsupported in the expansion anyway.
+- Planned checks: `bash scripts/test-focused.sh --test invocation --test
+  session --test reference --test expansion`; a test in `tests/invocation.rs`
+  first, which must fail.
+- Red: `call_a_label_runs_a_subroutine` failed because `bat` rejected label
+  calls.
+- Fix: retain the running batch source, run a label with its own arguments and
+  `SETLOCAL` depth, and clear the call frame on return. Missing labels fail
+  without leaving the batch file. `EXIT /B n` also marks a nonzero call as
+  failed for `&&` and `||`.
+- Green: `bash scripts/test-focused.sh --test invocation --test session
+  --test reference --test expansion --test command_line` passed (command_line
+  14, expansion 11, invocation 41, reference 10 plus 3 ignored, session 22
+  plus 1 ignored).
+- Limits: measured on Linux only; no reference fixture was added and
+  repository-wide rustfmt currently reports pre-existing formatting changes.
+- Next action: pick the next deviation from the Windows 11 findings (`IF`,
+  `FOR`, echo-on display).
+
+## Current item: parenthesised `IF ... ELSE` blocks
+
+Spec: `specifications/07-command-interpreter-and-batch/04-batch-and-flow-control.md`
+and `specifications/07-command-interpreter-and-batch/10-windows-11-observations.md`
+("IF"). Status: **done on Linux**.
+
+- Windows 11 evidence: `if 1==1 (echo a) else (echo b)` runs only the true
+  block; `if 1==2 (echo a) else (echo b)` runs only the false block. The
+  unparenthesised `else` form is text belonging to the command and is outside
+  this increment.
+- Scope: implement the existing ignored continuation case in `tests/session.rs`
+  for one equality condition with parenthesised true/false blocks. Do not add
+  `/i`, numeric comparisons, `EXIST`, `DEFINED`, `ERRORLEVEL`, or command
+  extensions in this step.
+- Planned checks: establish
+  `bash scripts/test-focused.sh --test session --test command_line --test reference`;
+  enable the focused test and confirm it fails because `IF` is not an internal
+  command, then run the same runner after the smallest implementation.
+- Next action: run the bounded baseline and inspect how the structured parser
+  can represent the conditional without duplicating its command syntax.
+- Baseline:
+  `timeout --kill-after=5s 180s bash scripts/test-focused.sh --test session
+  --test command_line --test reference` passed: command_line 14/14, reference
+  10 passed plus 3 ignored, session 22 passed plus 1 ignored.
+- Red:
+  `timeout --kill-after=5s 120s cargo test --offline --locked --test session
+  an_if_block_continues_on_the_next_lines -- --exact` failed because `IF` was
+  treated as an external command and commands from both blocks ran.
+- Attempts: the first parser implementation exposed `else` to the normal group
+  parser too late; the second allowed `else` only after a group opened by
+  `IF`, and the focused test passed.
+- Fix: add an `IF` AST node with a true block and optional false block, parse
+  case-sensitive `left==right` conditions and multiline `ELSE` blocks, and
+  execute exactly the selected node.
+- Green:
+  `timeout --kill-after=5s 180s bash scripts/test-focused.sh --test session
+  --test command_line --test reference --test invocation` passed: command_line
+  15/15, invocation 41/41, reference 10 passed plus 3 ignored, session 23/23.
+  `cargo clippy --offline --locked --all-targets` completed with the existing
+  `src/module_file.rs:54` `chunks_exact_to_as_chunks` warning.
+  `git diff --check` passed.
+- Review: parser and executor each retain one responsibility; comparison
+  parsing is represented structurally instead of reparsing command text.
+  `rustfmt --check` still reports pre-existing formatting in the touched
+  files; the new implementation hunks were formatted to its output.
+- Limits: no external research or emulator was used; the behavior follows the
+  recorded Windows 11 evidence. `/I`, numeric comparisons, `NOT`, `EXIST`,
+  `DEFINED`, `ERRORLEVEL`, and command extensions are still unsupported.
+- Next action: select the next small `IF` behavior or independent `FOR`
+  behavior from the Windows 11 observations; do not broaden this completed
+  equality-block increment.
+
+## Current item: case-insensitive `IF /I` equality
+
+Spec: `specifications/07-command-interpreter-and-batch/04-batch-and-flow-control.md`
+and `specifications/07-command-interpreter-and-batch/10-windows-11-observations.md`
+("IF"). Status: **done on Linux**.
+
+- Windows 11 evidence: `if "a"=="A"` is false, while `if /i "a"=="A"` is true.
+- Scope: add the `/I` modifier only to the existing parenthesised
+  case-sensitive equality form. Keep numeric comparisons, `NOT`, `EXIST`,
+  `DEFINED`, `ERRORLEVEL`, and command extensions unsupported.
+- Planned checks: run the bounded session/parser/reference regressions as
+  baseline; extend the focused session test with the `/I` case and verify it
+  fails before parser changes; then rerun the focused test and the same
+  regression runner.
+- Next action: establish the baseline and inspect the exact condition fields
+  needed to carry the comparison mode.
+- Baseline:
+  `timeout --kill-after=5s 180s bash scripts/test-focused.sh --test session
+  --test command_line --test reference --test invocation` passed: command_line
+  15/15, invocation 41/41, reference 10 passed plus 3 ignored, session 23/23.
+- Red:
+  `timeout --kill-after=5s 120s cargo test --offline --locked --test session
+  an_if_block_continues_on_the_next_lines -- --exact` failed because
+  `if /i "a"=="A"` selected the false branch.
+- Fix: carry `ignore_case` on the `IF` AST node, consume `/I` before the
+  operands in the parser, and compare folded bytes when selected.
+- Green:
+  `timeout --kill-after=5s 180s bash scripts/test-focused.sh --test session
+  --test command_line --test reference --test invocation` passed with the same
+  totals, including a parser assertion for the `/I` shape and the
+  command-level true-branch assertion.
+  `timeout --kill-after=5s 180s cargo clippy --offline --locked --all-targets`
+  completed with the existing `src/module_file.rs:54` warning.
+  `git diff --check` passed.
+- Review: the comparison mode is explicit in parsed data; the parser recognizes
+  `/I` as a whole, case-insensitive modifier, and execution reuses the
+  project's byte-folding helper.
+- Limits: no external research or emulator was used; the behavior is based on
+  the recorded Windows 11 evidence. Other `IF` operators and condition kinds
+  remain unsupported.
+- Next action: select the next small `IF` behavior or independent `FOR`
+  behavior from the recorded observations.
+
+## Current item: `IF ERRORLEVEL` threshold blocks
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/if.md` and
+`specifications/07-command-interpreter-and-batch/04-batch-and-flow-control.md`.
+Status: **done on Linux**.
+
+- Windows 11 evidence: with error level 3, `if errorlevel 3` is true and
+  `if errorlevel 4` is false.
+- Scope: add the `ERRORLEVEL n` condition only to the existing parenthesised
+  `IF` block syntax. Keep `NOT`, `EXIST`, `DEFINED`, comparison operators and
+  unparenthesised command bodies unsupported.
+- Planned checks: baseline the bounded parser/session/reference suites; add a
+  focused session case and verify that it fails before parser changes; then
+  rerun the focused test and the same regressions.
+- Next action: run the baseline and represent the condition as parsed data,
+  rather than evaluating command text during execution.
+- Baseline:
+  `timeout --kill-after=5s 180s bash scripts/test-focused.sh --test session
+  --test command_line --test reference --test invocation` passed: command_line
+  15/15, invocation 41/41, reference 10 passed plus 3 ignored, session 23/23.
+- Red:
+  `timeout --kill-after=5s 120s cargo test --offline --locked --test session
+  an_if_block_continues_on_the_next_lines -- --exact` failed because
+  `ERRORLEVEL` produced syntax errors and ran the block continuations.
+- Fix: replace equality-specific AST fields with an `IfCondition` value.
+  `ERRORLEVEL n` is parsed as a number and evaluated with the modern
+  `session.status() >= n` rule; equality and `/I` use the other variant.
+- Green:
+  the focused test passed on the first implementation attempt. The same
+  bounded focused runner passed with 89 executed tests and 3 ignored.
+  `cargo clippy --offline --locked --all-targets` completed with the existing
+  `src/module_file.rs:54` warning. `git diff --check` passed.
+- Review: condition parsing and condition execution now have one explicit
+  representation instead of parallel ad-hoc fields.
+- Limits: no external research or emulator was used; the behavior follows
+  recorded Windows 11 evidence. `NOT`, `EXIST`, `DEFINED`, comparison
+  operators and unparenthesised command bodies remain unsupported.
+- Next action: select one more small `IF` condition or an independent `FOR`
+  increment from the recorded observations.
+
+## Current item: `IF NOT` condition inversion
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/if.md` and
+`specifications/07-command-interpreter-and-batch/04-batch-and-flow-control.md`.
+Status: **done on Linux**.
+
+- Windows 11 evidence: `if not 1==2 echo not` runs the command. DOS-era `IF`
+  syntax also places `[NOT]` before the condition.
+- Scope: invert only the implemented parenthesised equality and `ERRORLEVEL n`
+  conditions. Keep `EXIST`, `DEFINED`, comparison operators and
+  unparenthesised command bodies unsupported.
+- Planned checks: baseline the bounded parser/session/reference regressions;
+  add true and false `NOT` cases to the focused session/parser tests and
+  verify the red state before implementation; then rerun the same checks.
+- Next action: establish the baseline and add an explicit inversion flag to
+  the parsed `IF` node, without duplicating condition evaluation.
+- Baseline:
+  `timeout --kill-after=5s 180s bash scripts/test-focused.sh --test session
+  --test command_line --test reference --test invocation` passed: command_line
+  15/15, invocation 41/41, reference 10 passed plus 3 ignored, session 23/23.
+- Red:
+  `timeout --kill-after=5s 120s cargo test --offline --locked --test session
+  an_if_block_continues_on_the_next_lines -- --exact` failed because `NOT`
+  produced syntax errors and selected incorrect branches.
+- Fix: parse a case-insensitive whole-word `NOT` after optional `/I`, carry a
+  `negate` flag on the `IF` node, and invert the result after normal condition
+  evaluation for both equality and `ERRORLEVEL`.
+- Green:
+  the focused test passed on the first implementation attempt. The bounded
+  regression runner then passed with 89 executed tests and 3 ignored.
+  `cargo clippy --offline --locked --all-targets` completed with the existing
+  `src/module_file.rs:54` warning. `git diff --check` passed.
+- Review: all condition kinds still share one evaluation path; `NOT` only
+  transforms its final boolean.
+- Limits: no external research or emulator was used; behavior follows the
+  recorded DOS/Windows evidence. `EXIST`, `DEFINED`, comparison operators and
+  unparenthesised command bodies remain unsupported.
+- Next action: select `EXIST`, another documented condition, or an independent
+  `FOR` increment in a fresh iteration.
+
+## Current item: `IF EXIST` path blocks
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/if.md` and
+`specifications/06-virtual-paths-and-environment/03-virtual-path-resolution.md`.
+Status: **done on Linux**.
+
+- Windows evidence: `IF EXIST name` executes when the named file or directory
+  exists; `NOT EXIST` inverts the condition.
+- Scope: support one ordinary Windows path (including quoted paths and
+  case-insensitive lookup) as an `IF EXIST` condition with the existing
+  parenthesised block syntax. Wildcards, device rules and unparenthesised
+  command bodies remain unsupported.
+- Planned checks: baseline the bounded parser/session/reference/invocation
+  suites; add a focused invocation test using a file, directory, missing path,
+  case variation and `NOT`; verify it fails before implementation; then rerun
+  the focused and regression suites.
+- Next action: establish the baseline, then add the focused test using the
+  existing scratch-directory helper.
+- Baseline:
+  `timeout --kill-after=5s 180s bash scripts/test-focused.sh --test session
+  --test command_line --test reference --test invocation` passed: command_line
+  15/15, invocation 41/41, reference 10 passed plus 3 ignored, session 23/23.
+- Red:
+  `timeout --kill-after=5s 120s cargo test --offline --locked --test invocation
+  if_exist_checks_windows_paths -- --exact` failed because `IF EXIST` was
+  parsed as unsupported syntax and produced no selected output.
+- Attempts: the first implementation left the helper inside the match
+  expression and failed to compile; the second moved it to module scope and
+  passed the focused test.
+- Fix: add an `Exists` condition variant, parse the path after `EXIST`, use
+  the existing quote removal and virtual-drive lookup, and check the final
+  native entry with `symlink_metadata`. Lookup errors are reported rather
+  than silently treated as absence.
+- Green:
+  the same bounded regression runner passed: command_line 15/15, invocation
+  42/42, reference 10 passed plus 3 ignored, session 23/23. The focused case
+  covers a file with case variation, a quoted directory containing a space, a
+  missing path and `NOT EXIST`.
+  `cargo clippy --offline --locked --all-targets` completed with the existing
+  `src/module_file.rs:54` warning. `git diff --check` passed.
+- Review: path translation is reused from `Drives`; existence checking is a
+  small executor helper and does not duplicate virtual-path rules.
+- Limits: no external research or emulator was used; wildcards, device rules
+  and unparenthesised command bodies remain unsupported.
+- Next action: select `IF DEFINED` or an independent documented `FOR`
+  increment in a fresh iteration.
+
+## Current item: `GOTO` outside a batch file
+
+Spec: `specifications/07-command-interpreter-and-batch/04-batch-and-flow-control.md`
+(missing label, "`GOTO` outside a batch file"). Status: **done on Linux**.
+
+- Windows 11: outside a batch file `goto nowhere & echo after` prints only
+  `after` and leaves the error level at 0; `goto` without a label prints
+  nothing and sets the error level to 1. `bat` prints an error for both.
+- Scope: make both silent as measured; inside a batch file nothing changes.
+- Planned checks: `bash scripts/test-focused.sh --test session --test
+  invocation --test reference`; a session test first, which must fail.
+- Red: `goto_outside_a_batch_file_is_silent` (`tests/session.rs`) gave
+  `after\n[1]\n[1]\n` instead of `after\n[0]\n[1]\n`.
+- Fix: `goto` in `src/interpreter/builtins.rs` returns silently outside a
+  batch file and only sets the error level to 1 when the label is missing.
+- Green: `bash scripts/test-focused.sh --test session --test invocation
+  --test reference` passed (invocation 40, reference 10 plus 3 ignored,
+  session 22 plus 1 ignored).
+- Limits: measured with `cmd /c` only; no `tests/reference` case (it needs a
+  command line, not a batch file). Clippy and rustfmt not run.
+- Next action: `CALL :label` (not supported yet; needs call frames), then
+  `IF`, `FOR`, echo-on display.
+
+## Current item: `REM` directly followed by `&`
+
+Spec: `specifications/07-command-interpreter-and-batch/10-windows-11-observations.md`
+("Operators and `REM`"). Status: **done on Linux**.
+
+- Windows 11: `cmd /c "rem&echo X"` prints nothing; `bat -c 'rem&echo X'`
+  prints `X` because `starts_remark` (`src/command_line/words.rs`) only accepts
+  a delimiter or newline after `rem`. `rem x&echo Y` already prints nothing.
+- Scope: `rem` followed directly by `&` is a remark. Other operator characters
+  directly after `rem` (`|`, `<`, `>`) were not measured and stay as they are.
+- Planned checks: `bash scripts/test-focused.sh --test command_line`, then
+  the suites that parse command lines (`session`, `reference`, `expansion`).
+  A unit test in `tests/command_line.rs` first; it must fail before the fix.
+- Red: `rem&echo X` parsed as `(& [rem] [echo X])` in `tests/command_line.rs`
+  (`rem_keeps_the_rest_of_the_line`, cases `rem&echo X` and `@rem&echo X`).
+- Fix: `starts_remark` also accepts `&` directly after `rem`.
+- Green: `bash scripts/test-focused.sh --test command_line --test session
+  --test reference --test expansion` passed (command_line 14, expansion 11,
+  reference 10 plus 3 ignored, session 21 plus 1 ignored).
+- Limits: no `tests/reference` case; the measurement was made with `cmd /c`
+  on Windows 11 and not inside a batch file. Clippy and rustfmt not run.
+- Next action: pick the next deviation from the Windows 11 findings (`IF`,
+  `FOR`, `CALL :label`, echo-on display).
+
 ## Current step
 
 Preserve the last command's error level and distinguish it from command success,

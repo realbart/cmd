@@ -21,6 +21,13 @@ pub fn without_echo_suppression(mut text: &[u8]) -> &[u8] {
 #[derive(Debug)]
 pub enum Node {
     Command(Command),
+    /// A condition and its parenthesised true and optional false blocks.
+    If {
+        condition: IfCondition,
+        negate: bool,
+        when_true: Box<Node>,
+        when_false: Option<Box<Node>>,
+    },
     /// A command block between parentheses.
     Group {
         body: Box<Node>,
@@ -34,6 +41,17 @@ pub enum Node {
     Or(Vec<Node>),
     /// Two or more parts joined by `&` or a newline.
     Sequence(Vec<Node>),
+}
+
+#[derive(Debug)]
+pub enum IfCondition {
+    Equal {
+        left: Vec<u8>,
+        right: Vec<u8>,
+        ignore_case: bool,
+    },
+    ErrorLevel(i32),
+    Exists(Vec<u8>),
 }
 
 #[derive(Debug)]

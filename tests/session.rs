@@ -26,6 +26,13 @@ fn echo_prints_its_text_as_typed() {
 }
 
 #[test]
+fn goto_outside_a_batch_file_is_silent() {
+    let output = session("goto nowhere & echo after\necho [%errorlevel%]\ngoto\necho [%errorlevel%]\n");
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "after\n[0]\n[1]\n");
+    assert_eq!(output.stderr, "");
+}
+
+#[test]
 fn set_defines_variables_that_programs_inherit() {
     check_output(
         "set Greeting=hi there\necho [%greeting%]\nsh -c \"echo $Greeting\"\n\
@@ -135,9 +142,19 @@ fn programs_get_their_arguments_without_quotes() {
 /// As in the earlier C# implementation, an open `(` after the condition asks for
 /// more lines; at a terminal that is the `More? ` prompt.
 #[test]
-#[ignore = "IF is not implemented yet"]
 fn an_if_block_continues_on_the_next_lines() {
-    check_output("if 1==1 (\necho yes\n) else (\necho no\n)\n", "yes\n");
+    check_output(
+        "if 1==1 (\necho yes\n) else (\necho no\n)\n\
+         if 1==2 (\necho no\n) else (\necho yes\n)\n\
+         if \"a\"==\"A\" (\necho no\n) else (\necho case\n)\n\
+         if /i \"a\"==\"A\" (\necho ignore-case\n) else (\necho no\n)\n\
+         if not 1==2 (\necho not-equal\n) else (\necho no\n)\n\
+         sh -c \"exit 3\"\n\
+         if errorlevel 3 (\necho at-least\n) else (\necho no\n)\n\
+         if errorlevel 4 (\necho no\n) else (\necho below\n)\n\
+         if not errorlevel 4 (\necho not-at-least\n) else (\necho no\n)\n",
+        "yes\nyes\ncase\nignore-case\nnot-equal\nat-least\nbelow\nnot-at-least\n",
+    );
 }
 
 #[test]

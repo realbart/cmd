@@ -23,6 +23,12 @@ Sources: [DOS-era IF](https://www.easydos.com/if.html),
 [modern IF](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/if),
 [Windows 95 observations](../windows-95-reference-observations.md).
 
+Implementation currently covers `left==right` with a required parenthesised
+command block, optional parenthesised `ELSE`, multiline blocks, the `/I`
+modifier, `NOT` inversion, `ERRORLEVEL n` with the modern `status >= n` rule
+and `EXIST` for an ordinary quoted or unquoted path through virtual-drive
+lookup. Wildcards, device rules and other forms above remain unsupported.
+
 **Acceptance:** Bounded batch tests cover each condition, `NOT`, true and
 false branches, error-level thresholds, missing files and malformed syntax.
 

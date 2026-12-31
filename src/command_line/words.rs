@@ -131,7 +131,7 @@ fn starts_remark(rest: &[u8]) -> bool {
     is_word
         && rest
             .get(REMARK.len())
-            .is_none_or(|&byte| is_delimiter(byte) || byte == b'\n')
+            .is_none_or(|&byte| is_delimiter(byte) || byte == b'\n' || byte == b'&')
 }
 
 /// Everything after `rem` is comment text, operators and carets included.

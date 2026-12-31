@@ -46,6 +46,8 @@ pub struct Session {
     pub(super) scopes: Vec<super::scope::Scope>,
     /// The parameters of each running batch file, the innermost last.
     pub(super) arguments: Vec<crate::expansion::Arguments>,
+    /// The text of each running batch file, the innermost last, for `CALL :label`.
+    pub(super) batch_sources: Vec<Vec<u8>>,
     /// How many batch files run inside each other.
     pub batch_depth: usize,
     /// Set by `GOTO`: the label to move to, which stops the rest of the line.
@@ -81,6 +83,7 @@ impl Session {
             delayed_expansion: context.settings.delayed_expansion,
             scopes: Vec::new(),
             arguments: Vec::new(),
+            batch_sources: Vec::new(),
             batch_depth: 0,
             jump: None,
             leaving_batch: false,

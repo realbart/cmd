@@ -613,6 +613,36 @@ fn shift_reaches_parameters_beyond_the_ninth() {
 }
 
 #[test]
+fn call_a_label_runs_a_subroutine() {
+    let batch = "@echo off\r\ncall :sub a b & echo after\r\necho [%errorlevel%] [%v%]\r\n\
+                 call :sub a b && echo not reached || echo failed\r\n\
+                 call :nope\r\necho [%errorlevel%] continues\r\ngoto :eof\r\n:sub\r\n\
+                 echo sub [%0] [%1] [%2]\r\nsetlocal\r\nset v=in\r\nexit /b 7\r\n";
+    let output = run_in_directory("call-label", &[("c.bat", batch, 0o644)], "c.bat\n");
+    assert_eq!(
+        output.stdout,
+        "sub [:sub] [a] [b]\nafter\n[7] []\nsub [:sub] [a] [b]\nfailed\n[1] continues\n",
+        "{}",
+        output.stderr
+    );
+    assert!(output.stderr.contains("cannot find the batch label specified - nope"), "{}", output.stderr);
+}
+
+#[test]
+fn if_exist_checks_windows_paths() {
+    let files = [
+        ("Keep.txt", "present", 0o644),
+        ("some folder/inside", "present", 0o644),
+    ];
+    let script = "if exist KEEP.TXT (echo file) else (echo no)\n\
+                  if exist \"some folder\" (echo directory) else (echo no)\n\
+                  if exist absent (echo no) else (echo missing)\n\
+                  if not exist absent (echo not-missing) else (echo no)\n";
+    let output = run_in_directory("if-exist", &files, script);
+    assert_eq!(output.stdout, "file\ndirectory\nmissing\nnot-missing\n", "{}", output.stderr);
+}
+
+#[test]
 fn goto_a_missing_label_ends_the_batch_file() {
     let files = [("m.bat", "@echo off\r\ngoto nowhere\r\necho not reached\r\n", 0o644)];
     let output = run_in_directory("goto-missing", &files, "m.bat\necho [%errorlevel%]\n");

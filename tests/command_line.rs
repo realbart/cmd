@@ -1,6 +1,8 @@
 //! The structure of a command line, as modern `cmd.exe` reads it.
 
-use bat::command_line::{parse, Node, ParseError, Redirection, RedirectionKind, Target};
+use bat::command_line::{
+    parse, IfCondition, Node, ParseError, Redirection, RedirectionKind, Target,
+};
 
 fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
@@ -32,6 +34,36 @@ fn shape(node: &Node) -> String {
     match node {
         Node::Command(command) => {
             format!("[{}]{}", text(&command.text), redirections(&command.redirections))
+        }
+        Node::If {
+            condition,
+            negate,
+            when_true,
+            when_false,
+        } => {
+            let false_branch = when_false.as_deref().map(shape).unwrap_or_default();
+            let condition = match condition {
+                IfCondition::Equal {
+                    left,
+                    right,
+                    ignore_case,
+                } => format!(
+                    "{}[{} == {}]",
+                    if *ignore_case { "/i " } else { "" },
+                    text(left),
+                    text(right)
+                ),
+                IfCondition::ErrorLevel(level) => format!("[errorlevel {level}]"),
+                IfCondition::Exists(path) => format!("[exist {}]", text(path)),
+            };
+            let negation = if *negate { "not " } else { "" };
+            format!(
+                "(if {}{} {} {})",
+                negation,
+                condition,
+                shape(when_true),
+                false_branch
+            )
         }
         Node::Group { body, redirections: list } => {
             format!("(group {}){}", shape(body), redirections(list))
@@ -150,12 +182,40 @@ fn echo_suppression_can_prefix_a_group() {
 }
 
 #[test]
+fn if_has_parenthesised_true_and_false_blocks() {
+    check(&[
+        (
+            "if 1==1 (echo yes) else (echo no)",
+            "(if [1 == 1] (group [echo yes]) (group [echo no]))",
+        ),
+        (
+            "if /i A==a (echo yes)",
+            "(if /i [A == a] (group [echo yes]) )",
+        ),
+        (
+            "if errorlevel 3 (echo yes)",
+            "(if [errorlevel 3] (group [echo yes]) )",
+        ),
+        (
+            "if not 1==2 (echo yes)",
+            "(if not [1 == 2] (group [echo yes]) )",
+        ),
+        (
+            "if exist \"some file\" (echo yes)",
+            "(if [exist \"some file\"] (group [echo yes]) )",
+        ),
+    ]);
+}
+
+#[test]
 fn rem_keeps_the_rest_of_the_line() {
     check(&[
         ("rem a & b > c ( ^", "[rem a & b > c ( ^]"),
         ("a & REM x | y", "(& [a ] [REM x | y])"),
         ("remark a & b", "(& [remark a ] [b])"),
         ("@rem a & b", "[@rem a & b]"),
+        ("rem&echo X", "[rem&echo X]"),
+        ("@rem&echo X", "[@rem&echo X]"),
         ("@echo a & b", "(& [@echo a ] [b])"),
     ]);
 }

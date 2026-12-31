@@ -1,6 +1,6 @@
 //! The internal commands.
 
-use super::{execute, labels, paths};
+use super::{batch, execute, labels, paths};
 use super::session::Session;
 use crate::command_line::without_echo_suppression;
 use crate::drives::PathError;
@@ -162,6 +162,7 @@ fn exit(session: &mut Session, rest: &[u8]) {
     let status = status.unwrap_or(session.status());
     if leave_batch {
         session.set_status(status);
+        session.set_command_succeeded(status == 0);
         session.leave_batch();
     } else {
         session.end(status);
@@ -169,24 +170,35 @@ fn exit(session: &mut Session, rest: &[u8]) {
 }
 
 /// `CALL command`: runs the command, where a batch file returns to the caller.
+/// `CALL :label args` runs a label of the running batch file as a subroutine.
 fn call(session: &mut Session, rest: &[u8]) -> io::Result<()> {
     let command = rest.trim_ascii_start();
     if command.starts_with(b":") {
-        session.fail("CALL to a label is not supported yet.");
+        if session.batch_depth == 0 {
+            session.fail("CALL to a label is not supported outside a batch file.");
+        } else {
+            let label = labels::name(command);
+            batch::call_label(session, label, &command[label.len() + 1..]);
+        }
         return Ok(());
     }
     execute::run_text(session, command)
 }
 
 /// `GOTO label` moves to a label of the running batch file; `GOTO :EOF` leaves it.
+/// Outside a batch file it reports nothing: a label is ignored, and a missing
+/// one only sets the error level.
 fn goto(session: &mut Session, rest: &[u8]) {
     let label = labels::name(rest);
+    if session.batch_depth == 0 {
+        if label.is_empty() {
+            session.set_status(1);
+            session.set_command_succeeded(false);
+        }
+        return;
+    }
     if label.is_empty() {
         return session.fail(SYNTAX_ERROR);
-    }
-    if session.batch_depth == 0 {
-        let label = String::from_utf8_lossy(label);
-        return session.fail(&format!("The system cannot find the batch label specified - {label}"));
     }
     if fold(label) == b"EOF" && rest.trim_ascii_start().starts_with(b":") {
         session.leave_batch();
