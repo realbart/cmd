@@ -14,6 +14,10 @@ ECHO.
 
 - `ECHO text` writes the text and newline to the current output.
 - `ECHO ON` and `ECHO OFF` change whether batch commands are displayed.
+- On the measured Windows 11 profile (10.0.26200.10251), each displayed
+  batch command has an empty line before it and a trailing blank after its
+  prompt and text. `@`-prefixed lines are not displayed; after `ECHO OFF`,
+  later commands are not displayed. See the [batch observations](../../07-command-interpreter-and-batch/04-batch-and-flow-control.md#observed-on-windows-11-1002620010251).
 - `ECHO` alone prints `ECHO is on.` or `ECHO is off.`.
 - Separatorless and punctuation forms implemented by the parser print the
   remaining text without reformatting.

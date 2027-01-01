@@ -50,6 +50,23 @@ fn redirected_streams_pass_through_unchanged() {
 }
 
 #[test]
+fn child_file_redirections_preserve_binary_bytes() {
+    let directory =
+        std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("child-file-redirections");
+    fs::create_dir_all(&directory).unwrap();
+    let binary: Vec<u8> = (0..=255u8).cycle().take(64 * 1024).collect();
+    fs::write(directory.join("input.bin"), &binary).unwrap();
+
+    let mut command = bat(&["-c", "cat < input.bin > output.bin"]);
+    command.current_dir(&directory);
+    let output = run_piped(command, Vec::new());
+
+    assert_eq!(output.status, 0, "{}", output.stderr);
+    assert!(output.stdout.is_empty());
+    assert_eq!(fs::read(directory.join("output.bin")).unwrap(), binary);
+}
+
+#[test]
 fn command_forms_run_the_command_and_exit_or_stay() {
     let output = run_piped(
         bat(&["-k", "cd /tmp\nset X=kept"]),

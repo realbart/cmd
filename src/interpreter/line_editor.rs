@@ -67,6 +67,7 @@ pub fn read_line(
     history.draft.clear();
     history.completion = None;
     history.history_menu = false;
+    history.history_menu_rows = 0;
     loop {
         let byte = match read_byte(input) {
             Ok(Some(byte)) => byte,
@@ -444,8 +445,8 @@ fn select_history(
     *line = history.lines[selected].clone();
     *cursor = line.len();
     history.history_menu = true;
-    history.history_menu_rows = history.lines.len();
     render_history_menu(session, history)?;
+    history.history_menu_rows = history.lines.len();
     Ok(())
 }
 

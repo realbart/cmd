@@ -1,0 +1,9 @@
+
+>echo hi 
+hi
+hidden
+
+>rem remark 
+
+>echo off 
+quiet

@@ -162,6 +162,11 @@ impl Terminal {
 
     /// Waits for text and forgets everything up to and including it.
     pub fn expect(&mut self, needle: &str) {
+        let _ = self.expect_capture(needle);
+    }
+
+    /// Captures terminal output through the requested text.
+    pub fn expect_capture(&mut self, needle: &str) -> String {
         let deadline = Instant::now() + TIMEOUT;
         loop {
             let found = self
@@ -169,8 +174,11 @@ impl Terminal {
                 .windows(needle.len())
                 .position(|w| w == needle.as_bytes());
             if let Some(start) = found {
-                self.output.drain(..start + needle.len());
-                return;
+                let bytes = self
+                    .output
+                    .drain(..start + needle.len())
+                    .collect::<Vec<_>>();
+                return String::from_utf8_lossy(&bytes).into_owned();
             }
             let mut buffer = [0; 4096];
             match self.master.read(&mut buffer) {

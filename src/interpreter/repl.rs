@@ -93,11 +93,13 @@ pub(super) fn run_command(
         return Ok(false);
     };
     if in_batch && session.echo && !text.starts_with(b"@") {
+        let prompt = prompt::render(session);
         session.print(
             &[
-                &prompt::render(session),
+                &b"\n"[..],
+                &prompt,
                 without_echo_suppression(&text),
-                b"\n",
+                &b" \n"[..],
             ]
             .concat(),
         )?;

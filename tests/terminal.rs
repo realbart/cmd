@@ -239,6 +239,53 @@ fn prompt_f7_lists_history_and_moves_its_selection() {
 }
 
 #[test]
+fn prompt_f7_preserves_scrollback_and_redraws_only_the_open_picker() {
+    let home = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("prompt-f7-scrollback");
+    let _ = fs::remove_dir_all(&home);
+    fs::create_dir_all(&home).unwrap();
+    let mut terminal = Terminal::open();
+    let mut command = prompting_bat();
+    command.env("HOME", &home);
+    let mut process = terminal.start(command);
+    terminal.expect("PROMPT> ");
+    terminal.type_keys("echo FIRST-^ENTRY\r");
+    terminal.expect("FIRST-ENTRY");
+    terminal.expect("PROMPT> ");
+    terminal.type_keys("echo SECOND-^ENTRY\r");
+    terminal.expect("SECOND-ENTRY");
+    terminal.expect("PROMPT> ");
+
+    terminal.type_keys("\x1b[18~");
+    let opened = terminal.expect_capture(" \u{25b8} 1: echo SECOND-^ENTRY");
+    assert!(
+        !opened.contains("\x1b[3A\r\x1b[J"),
+        "opening F7 must preserve terminal output above the prompt"
+    );
+
+    terminal.type_keys("\x1b[A");
+    let moved = terminal.expect_capture(" \u{25b8} 0: echo FIRST-^ENTRY");
+    assert!(
+        moved.contains("\x1b[3A\r\x1b[J"),
+        "moving the selection must redraw the existing picker in place"
+    );
+    terminal.type_keys("\r");
+    terminal.expect("FIRST-ENTRY");
+    terminal.expect("PROMPT> ");
+
+    terminal.type_keys("\x1b[18~");
+    let reopened = terminal.expect_capture(" \u{25b8} 2: echo FIRST-^ENTRY");
+    assert!(
+        !reopened.contains("\x1b[4A\r\x1b[J"),
+        "opening F7 at a later prompt must not clear preceding output"
+    );
+    terminal.type_keys("\r");
+    terminal.expect("FIRST-ENTRY");
+    terminal.expect("PROMPT> ");
+    terminal.type_keys("exit\r");
+    assert_eq!(process.exit_code(), Some(0));
+}
+
+#[test]
 fn prompt_right_uses_the_selected_template_position_after_edits() {
     let home = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("prompt-right-template-rule");
     let _ = fs::remove_dir_all(&home);

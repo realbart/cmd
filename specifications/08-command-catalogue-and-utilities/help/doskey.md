@@ -37,8 +37,10 @@ line before execution. This preserves canonical terminal ownership and existing
 child-process restoration guarantees.
 
 F7 displays a popup-style numbered session-history list with the newest entry
-selected and `▸` at the selection. It redraws in place rather than becoming a
-permanent transcript. Up and Down move the selection and Enter executes it.
+selected and `▸` at the selection. Opening it preserves terminal output above
+the current prompt; Up and Down redraw only the already-open picker in place,
+rather than clearing prior output or adding a permanent transcript. Enter
+executes the selected entry.
 F2 displays
 `Enter char to copy up to:`, then copies the previous command up to but not
 including the next typed character from the current cursor position.
@@ -94,8 +96,9 @@ reports an explicit error and no later records are silently accepted.
 No DOSKEY behavior listed in this document remains unspecified. Other
 host-terminal-specific F-key encodings may require a compatibility profile.
 
-Source: [Microsoft DOSKEY reference](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/doskey),
-updated 2025-10-22.
+Sources: [Microsoft DOSKEY reference](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/doskey),
+updated 2025-10-22; popup placement and preserved prior output are based on the
+user-provided Windows screenshot.
 
 **Acceptance:** Pseudo-terminal tests exercise recall, execution, editing and
 terminal restoration; the tests must use the real `bat` process rather than a

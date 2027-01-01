@@ -131,6 +131,15 @@ fn batch_files_match_the_recorded_cmd_output() {
 }
 
 #[test]
+fn windows_11_batch_echo_display_matches_the_recorded_output() {
+    check_as_batch_file(
+        "echo-display",
+        include_bytes!("reference/echo_display.bat"),
+        include_str!("reference/echo_display.out"),
+    );
+}
+
+#[test]
 fn setlocal_scopes_match_the_recorded_cmd_output() {
     check_as_batch_file(
         "scope",

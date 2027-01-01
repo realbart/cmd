@@ -588,6 +588,142 @@ Status: **done**.
   - `cargo clippy --offline --locked --all-targets -- -D warnings`
 - Next action: continue from the command-flag workflow.
 
+## Current item: launcher interactive shell acceptance
+
+Spec: `specifications/03-launcher-and-processes/01-remove-daemon.md`,
+`02-launch-interpreter.md`, and `03-processes-and-streams.md`.
+Status: **done for the interactive bash-through-bat acceptance**.
+
+- Verified the actual `bat` pseudo-terminal path: bash commands execute,
+  standard input/output are terminals, Ctrl+C reaches and preserves the
+  interpreter, and terminal settings match their original values on exit.
+- `cargo test --offline --locked --test terminal prompt_runs_linux_commands_and_exits -- --exact --nocapture`: passed.
+- Next action: cover the remaining process-stream acceptance, starting with
+  binary-transparent output.
+
+## Current item: process binary-transparent output
+
+Spec: `specifications/03-launcher-and-processes/03-processes-and-streams.md`.
+Status: **done**.
+
+- Validate the existing end-to-end pass-through test against the acceptance
+  for multi-megabyte binary output, including NUL and non-UTF-8 bytes.
+- `cargo test --offline --locked --test invocation redirected_streams_pass_through_unchanged -- --exact --nocapture`: passed.
+- Acceptance: exact byte-for-byte output equality and relevant invocation
+  regressions; test harness has a 10-second process timeout.
+- The regression transmits a 4 MiB repeated 0..=255 byte sequence and asserts
+  exact output equality.
+- Next action: verify writer termination after its pipe reader closes.
+
+## Current item: process closed-output-pipe termination
+
+Spec: `specifications/03-launcher-and-processes/03-processes-and-streams.md`.
+Status: **done**.
+
+- Validate the existing test that closes Bat's output reader after the command
+  reports its PID, then requires the `yes` writer to end with SIGPIPE and be
+  reaped within the harness timeout.
+- `cargo test --offline --locked --test invocation closed_output_pipe_ends_the_command -- --exact --nocapture`: passed.
+- Acceptance: Bat and the child writer both terminate under the 10-second test
+  timeout; no new process or data path is introduced.
+- The test confirms the command exits with SIGPIPE status and the writer is no
+  longer running.
+- Next action: verify terminal restoration after a killed child.
+
+## Current item: process terminal restoration after child termination
+
+Spec: `specifications/03-launcher-and-processes/03-processes-and-streams.md`.
+Status: **done**.
+
+- Verify terminal settings are restored after normal `stty` changes, direct
+  and interpreted children killed by SIGKILL, and a killed interactive shell.
+- `cargo test --offline --locked --test terminal terminal_settings_are_restored_after_a_command -- --exact --nocapture`: passed.
+- Acceptance: child status and original terminal flags match; test harness
+  enforces 10-second deadlines.
+- Original terminal settings were restored after both the direct process and
+  interactive child-shell kill paths.
+- Next action: verify file-backed child stdin/stdout redirection.
+
+## Current item: process file-backed child redirection
+
+Specs: `specifications/03-launcher-and-processes/03-processes-and-streams.md`,
+`specifications/07-command-interpreter-and-batch/06-streams-and-pipelines.md`.
+Status: **done for binary file stdin/stdout redirection on Linux**.
+
+- Add a focused end-to-end regression where an external child reads binary bytes
+  from `< input.bin` and writes them to `> output.bin`.
+- Baseline `cargo test --offline --locked --test invocation redirected_streams_pass_through_unchanged -- --exact --nocapture`: passed.
+- Focused `cargo test --offline --locked --test invocation child_file_redirections_preserve_binary_bytes -- --exact --nocapture`: passed.
+- `cargo test --offline --locked --test invocation -- --nocapture`: 179 passed.
+- `cargo clippy --offline --locked --all-targets -- -D warnings`: passed.
+- `git diff --check`: passed.
+- Acceptance: output file exactly equals the binary input; test harness applies
+  a 10-second process timeout.
+- Added `child_file_redirections_preserve_binary_bytes`, which verifies `cat`
+  reads 64 KiB of binary input from a file and writes identical bytes to a file.
+- The test-only cleanup uses an isolated target directory and overwrites its
+  named files; no implementation change was needed.
+- Next action: close the remaining launcher/process acceptance audit, record
+  Linux/platform limits, then continue with parsing and tokenizing per order.
+
+## Current item: launcher/process Linux acceptance audit
+
+Specs: `specifications/03-launcher-and-processes/01-remove-daemon.md`,
+`02-launch-interpreter.md`, and `03-processes-and-streams.md`.
+Status: **done for the Linux acceptance covered here**.
+
+- Run the complete bounded terminal integration suite against the combined
+  shell, terminal, signal, and stream acceptance.
+- `cargo test --offline --locked --test terminal -- --nocapture`: 40 passed.
+- Acceptance: all terminal tests pass; keep the terminal-emulator reset policy
+  as an explicit open decision and record non-Linux platforms as untested.
+- Combined with the passing 179-test invocation suite and binary file-redirection
+  regression, the Linux shell/terminal/stream acceptance is covered.
+- Linux is the only validated platform. PowerShell, Windows and macOS remain
+  untested. The spec's terminal-emulator reset policy remains an open decision;
+  no blind reset was added.
+- Next action: continue with the first eligible parser/tokenizer item.
+
+## Current item: parser and expansion acceptance audit
+
+Spec: `specifications/07-command-interpreter-and-batch/03-parser-and-expansion.md`.
+Status: **done for parser/expansion behavior; session-suite blockers recorded**.
+
+- Validate the documented parser/expansion matrix: quoted metacharacters,
+  empty/undefined variables, expansion timing in blocks, delayed expansion,
+  nested FOR and malformed input.
+- `cargo test --offline --locked --test command_line --test expansion --test session -- --nocapture`: command_line 30/30 and expansion 11/11 passed; session 61/64 passed.
+- `cargo test --offline --locked --test invocation -- --nocapture`: 179/179 passed, including block/FOR runtime integration.
+- Session-suite failures are unrelated to this parser step: the inherited
+  `QT_ACCESSIBILITY`/`QT_WAYLAND_RECONNECT` values leak into one environment
+  assertion, and two help tests expect obsolete DEL/XCOPY headers. Inspected
+  those assertions and implementations; this work changed neither file.
+- Current parser/expansion behavioral tests pass. Differential reference-system
+  testing remains deferred as documented.
+- Next action: continue with session-state work; retain the three session-suite
+  failures as known, unfixed baseline issues.
+
+## Current item: shared-state store acceptance audit
+
+Spec: `specifications/04-shared-state/01-state-files.md`.
+Status: **done for the Linux store acceptance covered by the suite**.
+
+- Validate the current lock-protected state-file implementation against its
+  bounded isolation, atomic-update, interrupted-writer, boot-scope and
+  persistent-store regressions. Do not reopen same-user/root race hardening;
+  that scope was closed by user decision.
+- `cargo test --offline --locked --test shared_state -- --nocapture`: 33/33 passed.
+- Acceptance: all shared-state tests pass; keep SUBST blocked until its own
+  mapping/collision policy is decided, as its help specification requires.
+- The suite covers private directories/files, atomic concurrent updates,
+  interrupted writers, old-boot isolation, persistent namespaces, and
+  recovery/error paths. Cross-user access was not tested.
+- SUBST remains a research draft, not an eligible implementation step: its
+  spec explicitly requires decisions on mapping collisions and permissions
+  before implementation.
+- Next action: continue with another eligible foundational/command item; do
+  not reopen closed same-user/root state-store hardening.
+
 ## Current item: hidden-state refresh on product rename
 
 Specs: `specifications/06-virtual-paths-and-environment/08-linux-hidden-attributes.md`,
@@ -5653,3 +5789,141 @@ loading.
   reset terminal emulator modes left by a crashed program
   (`03-launcher-and-processes/03-processes-and-streams.md`).
 - macOS, Windows and ARM are untested.
+
+## Current item: Windows 11 batch echo display
+
+- Status: done; 2/3 implementation attempts.
+- Specification: `specifications/07-command-interpreter-and-batch/04-batch-and-flow-control.md`,
+  observed Windows 11 profile 10.0.26200.10251 (also summarized in
+  `specifications/07-command-interpreter-and-batch/11-windows-11-observations-round-2.md`).
+- Scope: match the measured blank line before each displayed batch command and
+  trailing space after its prompt and text; preserve `@` suppression and
+  `ECHO OFF` state behavior.
+- Isolation: `/home/bart/.copilot/session-state/dee465c7-6c2a-42e6-bb0e-c0d1546930ee/files/cmd-echo-isolation`
+- Changes: `src/interpreter/repl.rs`, focused `tests/reference` fixture and
+  registration, and the ECHO help page.
+- Acceptance: focused reference case red before implementation, then the
+  complete reference suite, existing called-batch echo regression, scoped
+  rustfmt and diff checks on the promoted result.
+- Isolated baseline (worktree at the path above): `bash
+  scripts/test-focused.sh --test reference` passed (10 passed, 3 ignored).
+  `bash scripts/test-focused.sh --test invocation` had 177 passed and one
+  pre-existing failure, `dir_s_renders_detailed_sections_for_each_directory`;
+  its hard-coded host path assertion does not pass in this runner environment.
+  Running that test alone reproduced the same failure. It is unrelated to
+  batch echo; keep it visible and do not alter it in this item.
+- Baseline hashes: batch spec
+  `aa923205fbcdf6f6a7b75091b9430705398558df02d8de0d79de9b2b9509133d`;
+  Windows observation
+  `34d7a1fe00d05c8928597c85e52fb199a9d20a0e40a748070d1d027f53f26b1d`;
+  `repl.rs`
+  `be31a9cfaf28082a25b4b04b65457301fc17cc9000bae36065d7cbe4a619d10d`;
+  `tests/reference.rs`
+  `ce562cd49d4391e8b818baad657103e6bc93e810930a5b57a9bbbf7873e4fdba`.
+- Isolated test-registration hash before promotion:
+  `9d6f59453c06b5faa77ec1d773f0848759c6f5152e9d4709dc76379bbca7689a`.
+- Red test: `bash scripts/test-focused.sh --test reference
+  windows_11_batch_echo_display_matches_the_recorded_output` failed as
+  expected. Actual output lacked the measured leading empty lines and trailing
+  display spaces; the assertion also confirms `@` suppression and subsequent
+  `ECHO OFF` output behavior already match.
+- Attempt 1: the focused acceptance command failed at compile time because the
+  added line-feed byte array did not coerce to the slice type used by the
+  concatenated display buffers. No test ran; fix this type mismatch in
+  isolation and rerun the same acceptance command (attempt 2).
+- Attempt 2: fixed the slice construction; the focused acceptance command
+  passed (1 passed).
+- Approved bundled isolated run: full reference suite passed (11 passed, 3
+  ignored); `echo_is_inherited_by_called_batch_files` passed (1 passed);
+  `rustfmt --edition 2021 --config skip_children=true --check src/interpreter/repl.rs`
+  passed.
+- Workspace-wide `cargo fmt -- --check` reports pre-existing formatting
+  differences in unchanged `src/bin/bat.rs`; do not reformat unrelated code.
+  Strict Clippy did not run because the isolated image lacks the
+  `cargo-clippy` component for toolchain 1.100.1.
+- Promoted verification, run as one user-approved bundled script:
+  `bash /home/bart/.copilot/session-state/dee465c7-6c2a-42e6-bb0e-c0d1546930ee/files/run-batch-echo-checks.sh`.
+  Full reference suite passed (11 passed, 3 ignored); existing
+  `echo_is_inherited_by_called_batch_files` regression passed (1 passed);
+  scoped rustfmt and `git diff --check` passed.
+- Promoted hashes: `src/interpreter/repl.rs`
+  `022c6fadf69d10b415ab643e767a29e0bd621303b027b7125d2a12e8adb06a5c`;
+  `tests/reference.rs`
+  `9d6f59453c06b5faa77ec1d773f0848759c6f5152e9d4709dc76379bbca7689a`;
+  `echo_display.bat`
+  `9b4ad878790dd340f5d197e7c46af8d2e3d32a61f925d5f619f99cde8ce8760e`;
+  `echo_display.out`
+  `e993c36ed45430b238d5225bc219d2c6d486cd7f378b3acda1045b0c1f2bce1c`.
+- Corrected the relative link from ECHO help to its batch observation spec
+  after the bundled checks; documentation-only change.
+- Real Windows execution of the new fixture and strict Clippy remain
+  unverified; Clippy is unavailable in the isolated toolchain image.
+- Next action: start a fresh iteration by rereading this workflow and progress,
+  then select the next eligible specification delta.
+
+## Current item: DOSKEY F7 preserves prior terminal output
+
+- Status: done on Linux; one implementation attempt.
+- Specification: `specifications/08-command-catalogue-and-utilities/help/doskey.md`
+  and `specifications/07-command-interpreter-and-batch/02-interactive-prompt.md`.
+- Priority: continuation of the explicitly promoted user-observed DOSKEY F7
+  correction. The Windows 11 screenshot shows the history picker below the
+  current prompt while earlier terminal output remains visible.
+- Scope: on the first F7 press, render the numbered picker without moving up
+  and clearing prior terminal output; subsequent selection movement must still
+  redraw the existing picker in place. Do not change colors or other F-key
+  behavior in this increment.
+- Evidence: in `src/interpreter/line_editor.rs`, `select_history` sets
+  `history_menu_rows` before the first render, and `render_history_menu` treats
+  any nonzero row count as an existing menu, moving upward and erasing to the
+  end of the screen.
+- Isolation: create a filesystem copy of the ECHO-verified isolated baseline
+  under `/home/bart/.copilot/session-state/dee465c7-6c2a-42e6-bb0e-c0d1546930ee/files/cmd-doskey-f7-isolation`,
+  excluding Git metadata and build output; do not use Git commands.
+- Planned test: extend `tests/terminal.rs`'s real-Bat F7 PTY test to capture
+  the initial render and assert it does not clear preceding output, then assert
+  selection navigation clears only the already-open picker.
+- Acceptance: one bundled, bounded PTY test run must show the old F7 behavior
+  passes and the new assertion fails before the fix; after the fix, the focused
+  F7 test and terminal suite pass.
+- Existing baseline: the previously recorded Linux terminal suite passed
+  40/40, including `prompt_f7_lists_history_and_moves_its_selection`; no
+  F7/editor code has changed since that run.
+- Isolation: used the listed filesystem copy; no Git commands were run.
+- Red: in the isolation, `bash scripts/test-focused.sh --test terminal` ran
+  41 tests; 40 passed and the new F7 scrollback test failed at the expected
+  assertion because the first render emits the cursor-up/erase sequence.
+  The existing F7 selection test and all other terminal regressions passed.
+- Fix: reset `history_menu_rows` at the start of each prompt and record its
+  count only after drawing the initial picker. Added `Terminal::expect_capture`
+  and a real-Bat PTY regression covering first render, selection redraw and
+  reopening F7 at a later prompt. The DOSKEY spec already documents preserving
+  scrollback and redraw behavior.
+- Isolated verification: the first terminal run passed 41/41, while scoped
+  rustfmt found a line-wrapping difference in the new test helper. After
+  correcting the formatting, the bundled terminal run passed 41/41 and scoped
+  rustfmt passed.
+- Promoted verification:
+  `timeout --kill-after=5s 150s bash scripts/test-focused.sh --test terminal`
+  passed 41/41; scoped
+  `rustfmt --edition 2021 --config skip_children=true --check
+  src/interpreter/line_editor.rs tests/common/mod.rs tests/terminal.rs`
+  passed.
+- Review: first F7 render now starts below the prompt without erasing prior
+  output; later Up/Down redraw still clears the existing picker. Resetting the
+  row count on each new prompt prevents stale picker state from clearing output
+  on a subsequent F7 invocation. No unrelated editor behavior changed.
+- Linux only; Windows terminal appearance was not tested. No full workspace
+  suite or linter was run for this narrowly scoped PTY/editor change.
+- SHA-256 after promoted verification:
+  `src/interpreter/line_editor.rs`
+  `e2503dc592d11f55571ab79c5c0911280290073e74d8003e8304e7048115effc`;
+  `tests/common/mod.rs`
+  `1f1e22c66b5dd33830917674f0a2e3465aa2b037097f5c24ffc16ea362a2d31a`;
+  `tests/terminal.rs`
+  `d5b870c7737c05e14a89387659362494095b0627bb2702922a83f84fb328eb7a`;
+  `specifications/08-command-catalogue-and-utilities/help/doskey.md`
+  `2c4a8ca2d69abef8d0b492c16f6beb2c7d935e6ceed4d3f48006920d309dd3d8`.
+- Next action: in a fresh iteration reread this workflow and progress, then
+  select the next eligible single step from the promoted TREE/DOSKEY findings
+  using documented dependencies and priorities.
