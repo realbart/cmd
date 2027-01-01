@@ -79,7 +79,9 @@ impl Expander<'_> {
                 self.rest = rest;
                 return Ok(());
             }
-            if let Some(rest) = arguments.expand(self.rest, &mut self.output, self.drives)? {
+            if let Some(rest) =
+                arguments.expand(self.rest, &mut self.output, self.drives, self.variables)?
+            {
                 self.rest = rest;
                 return Ok(());
             }

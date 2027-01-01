@@ -1,6 +1,8 @@
 #[cfg(unix)]
 mod unix {
-    use bat::module_loader::{is_loadable_help, load_and_run};
+    use bat::module_loader::{
+        is_loadable_doskey, is_loadable_help, is_loadable_xcopy, load_and_run,
+    };
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
     use std::path::Path;
@@ -44,5 +46,31 @@ mod unix {
         assert!(is_loadable_help(&module).unwrap());
         fs::set_permissions(&module, fs::Permissions::from_mode(0o755)).unwrap();
         assert!(!is_loadable_help(&module).unwrap());
+    }
+
+    #[test]
+    fn doskey_is_an_installed_non_executable_module() {
+        let module = Path::new(env!("CARGO_BIN_EXE_bat"))
+            .with_file_name("dos")
+            .join("doskey.exe");
+        assert!(module.is_file());
+        assert!(is_loadable_doskey(&module).unwrap());
+        assert_ne!(
+            fs::metadata(&module).unwrap().permissions().mode() & 0o111,
+            0o111
+        );
+    }
+
+    #[test]
+    fn xcopy_is_an_installed_non_executable_module() {
+        let module = Path::new(env!("CARGO_BIN_EXE_bat"))
+            .with_file_name("dos")
+            .join("xcopy.exe");
+        assert!(module.is_file());
+        assert!(is_loadable_xcopy(&module).unwrap());
+        assert_ne!(
+            fs::metadata(&module).unwrap().permissions().mode() & 0o111,
+            0o111
+        );
     }
 }

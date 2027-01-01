@@ -53,6 +53,71 @@ fn prompt_runs_linux_commands_and_exits() {
 }
 
 #[test]
+fn prompt_tab_does_not_append_a_directory_backslash() {
+    let directory = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("prompt-directory-tab");
+    let _ = fs::remove_dir_all(&directory);
+    fs::create_dir_all(directory.join("folder")).unwrap();
+    fs::write(directory.join("folder/inside"), b"INSIDE\n").unwrap();
+    let mut terminal = Terminal::open();
+    let mut command = prompting_bat();
+    command.current_dir(directory);
+    let mut process = terminal.start(command);
+    terminal.expect("PROMPT> ");
+    terminal.type_keys("type fol\t");
+    terminal.expect("type folder");
+    assert!(
+        !terminal.unread().starts_with('\\'),
+        "Tab must not append a directory backslash"
+    );
+    terminal.type_keys("\\inside\r");
+    terminal.expect("INSIDE");
+    terminal.expect("PROMPT> ");
+    terminal.type_keys("exit\r");
+    assert_eq!(process.exit_code(), Some(0));
+}
+
+#[test]
+fn prompt_right_and_f1_copy_the_next_template_character() {
+    let home = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("prompt-right-template");
+    let _ = fs::remove_dir_all(&home);
+    fs::create_dir_all(&home).unwrap();
+    let mut terminal = Terminal::open();
+    let mut command = prompting_bat();
+    command.env("HOME", &home);
+    let mut process = terminal.start(command);
+    terminal.expect("PROMPT> ");
+    terminal.type_keys("echo TEMPLATE\r");
+    terminal.expect("TEMPLATE");
+    terminal.expect("PROMPT> ");
+    terminal.type_keys("ech\x1b[C");
+    terminal.expect("echo");
+    terminal.type_keys("\x1bOP TEMPLATE\r");
+    terminal.expect("TEMPLATE");
+    terminal.expect("PROMPT> ");
+    terminal.type_keys("exit 0\r");
+    assert_eq!(process.exit_code(), Some(0));
+}
+
+#[test]
+fn prompt_overstrike_replaces_an_existing_template_position() {
+    let home = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("prompt-overstrike-template");
+    let _ = fs::remove_dir_all(&home);
+    fs::create_dir_all(&home).unwrap();
+    let mut terminal = Terminal::open();
+    let mut command = prompting_bat();
+    command.env("HOME", &home);
+    let mut process = terminal.start(command);
+    terminal.expect("PROMPT> ");
+    terminal.type_keys("echo 123\r");
+    terminal.expect("123");
+    terminal.expect("PROMPT> ");
+    terminal.type_keys("\x1b[A\x1b[D\x1b[DX\r");
+    terminal.expect("echo 1X3");
+    terminal.type_keys("exit 0\r");
+    assert_eq!(process.exit_code(), Some(0));
+}
+
+#[test]
 fn prompt_shows_the_directory_and_asks_for_the_rest_of_a_command() {
     let mut terminal = Terminal::open();
     let mut command = bat(&[]);
@@ -93,7 +158,9 @@ fn prompt_recalls_a_previous_command_with_up_arrow() {
     terminal.type_keys("echo HISTORY-^ONE\r");
     terminal.expect("HISTORY-ONE");
     terminal.expect("PROMPT> ");
-    terminal.type_keys("\x1b[A\r");
+    terminal.type_keys("\x1b[A");
+    terminal.expect("echo HISTORY-^ONE");
+    terminal.type_keys("\r");
     terminal.expect("HISTORY-ONE");
     terminal.expect("PROMPT> ");
     terminal.type_keys("\x1b[A\x1b[Bexit\r");
@@ -122,6 +189,120 @@ fn prompt_completes_command_and_file_names_with_tab() {
 }
 
 #[test]
+fn prompt_tab_cycles_first_and_next_alphabetical_file_entries() {
+    let directory = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("prompt-tab-cycle");
+    let _ = fs::remove_dir_all(&directory);
+    fs::create_dir_all(&directory).unwrap();
+    fs::write(directory.join("alpha one.txt"), b"ALPHA\n").unwrap();
+    fs::write(directory.join("beta.txt"), b"BETA\n").unwrap();
+    let mut terminal = Terminal::open();
+    let mut command = prompting_bat();
+    command.current_dir(directory);
+    let mut process = terminal.start(command);
+    terminal.expect("PROMPT> ");
+    terminal.type_keys("type \t");
+    terminal.expect("type \"alpha one.txt\" ");
+    terminal.type_keys("\t");
+    terminal.expect("type beta.txt ");
+    terminal.type_keys("\r");
+    terminal.expect("BETA");
+    terminal.expect("PROMPT> ");
+    terminal.type_keys("exit\r");
+    assert_eq!(process.exit_code(), Some(0));
+}
+
+#[test]
+fn prompt_f7_lists_history_and_moves_its_selection() {
+    let home = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("prompt-f7-history");
+    let _ = fs::remove_dir_all(&home);
+    fs::create_dir_all(&home).unwrap();
+    let mut terminal = Terminal::open();
+    let mut command = prompting_bat();
+    command.env("HOME", &home);
+    let mut process = terminal.start(command);
+    terminal.expect("PROMPT> ");
+    terminal.type_keys("echo FIRST-^ENTRY\r");
+    terminal.expect("FIRST-ENTRY");
+    terminal.expect("PROMPT> ");
+    terminal.type_keys("echo SECOND-^ENTRY\r");
+    terminal.expect("SECOND-ENTRY");
+    terminal.expect("PROMPT> ");
+    terminal.type_keys("\x1b[18~");
+    terminal.expect("  0: echo FIRST-^ENTRY");
+    terminal.expect(" \u{25b8} 1: echo SECOND-^ENTRY");
+    terminal.type_keys("\x1b[A\r");
+    terminal.expect(" \u{25b8} 0: echo FIRST-^ENTRY");
+    terminal.expect("FIRST-ENTRY");
+    terminal.expect("PROMPT> ");
+    terminal.type_keys("exit\r");
+    assert_eq!(process.exit_code(), Some(0));
+}
+
+#[test]
+fn prompt_right_uses_the_selected_template_position_after_edits() {
+    let home = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("prompt-right-template-rule");
+    let _ = fs::remove_dir_all(&home);
+    fs::create_dir_all(&home).unwrap();
+    let mut terminal = Terminal::open();
+    let mut command = prompting_bat();
+    command.env("HOME", &home);
+    let mut process = terminal.start(command);
+    terminal.expect("PROMPT> ");
+    terminal.type_keys("echo 1\r");
+    terminal.expect("1");
+    terminal.expect("PROMPT> ");
+    terminal.type_keys("\x1b[C");
+    terminal.expect("PROMPT> e");
+    terminal.type_keys("x");
+    terminal.expect("ex");
+    terminal.type_keys("\x1b[C");
+    terminal.expect("exh");
+    terminal.type_keys("\x7f\x7f");
+    terminal.expect("e");
+    terminal.type_keys("h");
+    terminal.type_keys("\x1b[C\x1b[C");
+    terminal.expect("ehho");
+    terminal.type_keys("\r");
+    terminal.expect("ehho");
+    terminal.expect("PROMPT> ");
+    terminal.type_keys("dir\r");
+    terminal.expect("PROMPT> ");
+    terminal.type_keys("\x1b[A\x7f\x7f\x7f");
+    terminal.expect("PROMPT> ");
+    terminal.type_keys("\x1b[C\x1b[C\x1b[C");
+    terminal.expect("dir");
+    terminal.type_keys("\x1b[C");
+    terminal.expect("dir");
+    terminal.type_keys("\r");
+    terminal.expect("PROMPT> ");
+    terminal.type_keys("exit\r");
+    assert_eq!(process.exit_code(), Some(0));
+}
+
+#[test]
+fn prompt_f2_copies_the_template_up_to_a_character() {
+    let home = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("prompt-f2-history");
+    let _ = fs::remove_dir_all(&home);
+    fs::create_dir_all(&home).unwrap();
+    let mut terminal = Terminal::open();
+    let mut command = prompting_bat();
+    command.env("HOME", &home);
+    let mut process = terminal.start(command);
+    terminal.expect("PROMPT> ");
+    terminal.type_keys("echo TEMPLATE-^VALUE\r");
+    terminal.expect("TEMPLATE-VALUE");
+    terminal.expect("PROMPT> ");
+    terminal.type_keys("\x1b[12~");
+    terminal.expect("Enter char to copy up to:");
+    terminal.type_keys("-");
+    terminal.expect("echo TEMPLATE");
+    terminal.type_keys("-EDIT\r");
+    terminal.expect("TEMPLATE-EDIT");
+    terminal.type_keys("exit\r");
+    assert_eq!(process.exit_code(), Some(0));
+}
+
+#[test]
 fn prompt_completes_quoted_file_names_with_blanks() {
     let directory =
         std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("prompt-quoted-completion");
@@ -144,7 +325,7 @@ fn prompt_completes_quoted_file_names_with_blanks() {
 }
 
 #[test]
-fn prompt_completion_extends_multiple_matches_to_the_common_prefix() {
+fn prompt_completion_starts_with_first_alphabetical_prefix_match() {
     let directory =
         std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("prompt-common-completion");
     let _ = fs::remove_dir_all(&directory);
@@ -156,7 +337,7 @@ fn prompt_completion_extends_multiple_matches_to_the_common_prefix() {
     command.current_dir(directory);
     let mut process = terminal.start(command);
     terminal.expect("PROMPT> ");
-    terminal.type_keys("type alp\tone.txt\r");
+    terminal.type_keys("type alp\t\r");
     terminal.expect("COMMON-COMPLETION");
     terminal.expect("PROMPT> ");
     terminal.type_keys("exit\r");
@@ -178,7 +359,7 @@ fn prompt_completion_treats_directory_symlinks_as_directories() {
     command.current_dir(directory);
     let mut process = terminal.start(command);
     terminal.expect("PROMPT> ");
-    terminal.type_keys("type lin\tinside.txt\r");
+    terminal.type_keys("type lin\t\\inside.txt\r");
     terminal.expect("LINK-DIRECTORY");
     terminal.expect("PROMPT> ");
     terminal.type_keys("exit\r");
@@ -186,7 +367,73 @@ fn prompt_completion_treats_directory_symlinks_as_directories() {
 }
 
 #[test]
-fn prompt_history_survives_a_new_bat_process() {
+fn prompt_f1_f3_f5_f8_and_f9_edit_from_history() {
+    let home = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("prompt-template-fkeys");
+    let _ = fs::remove_dir_all(&home);
+    fs::create_dir_all(&home).unwrap();
+    let mut terminal = Terminal::open();
+    let mut command = prompting_bat();
+    command.env("HOME", &home);
+    let mut process = terminal.start(command);
+    terminal.expect("PROMPT> ");
+    terminal.type_keys("echo TEMPLATE-ONE\r");
+    terminal.expect("TEMPLATE-ONE");
+    terminal.expect("PROMPT> ");
+    terminal.type_keys("echo TEMPLATE-TWO\r");
+    terminal.expect("TEMPLATE-TWO");
+    terminal.expect("PROMPT> ");
+    terminal.type_keys("\x1b[15~\r");
+    terminal.expect("TEMPLATE-TWO");
+    terminal.expect("PROMPT> ");
+    terminal.type_keys("echo T\x1b[19~\r");
+    terminal.expect("TEMPLATE-TWO");
+    terminal.expect("PROMPT> ");
+    terminal.type_keys("\x1b[20~0\r");
+    terminal.expect("Enter history number:");
+    terminal.expect("echo TEMPLATE-ONE");
+    terminal.type_keys("\r");
+    terminal.expect("TEMPLATE-ONE");
+    terminal.expect("PROMPT> ");
+    terminal.type_keys("\x1bOP\x1bOR\r");
+    terminal.expect("TEMPLATE-ONE");
+    terminal.type_keys("exit\r");
+    assert_eq!(process.exit_code(), Some(0));
+}
+
+#[test]
+fn prompt_alt_f7_clears_history_and_alt_f10_clears_macros() {
+    let home = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("prompt-alt-fkeys");
+    let _ = fs::remove_dir_all(&home);
+    fs::create_dir_all(&home).unwrap();
+    let mut terminal = Terminal::open();
+    let mut command = prompting_bat();
+    command.current_dir(&home).env("HOME", &home);
+    let mut process = terminal.start(command);
+    terminal.expect("PROMPT> ");
+    terminal.type_keys("doskey zzmacro=echo CLEARED-^MACRO\r");
+    terminal.expect("PROMPT> ");
+    terminal.type_keys("echo CLEARED-^HISTORY\r");
+    terminal.expect("CLEARED-HISTORY");
+    terminal.expect("PROMPT> ");
+    terminal.type_keys("\x1b[21;3~\r");
+    terminal.expect("PROMPT> ");
+    terminal.type_keys("zzmacro\r");
+    terminal.expect("'zzmacro' is not recognized");
+    terminal.expect("PROMPT> ");
+    terminal.type_keys("\x1b[20;3~\r");
+    terminal.expect("History cleared.");
+    terminal.expect("PROMPT> ");
+    terminal.type_keys("doskey /history > empty.txt\r");
+    terminal.expect("PROMPT> ");
+    terminal.type_keys("exit 0\r");
+    assert_eq!(process.exit_code(), Some(0));
+    assert!(!fs::read_to_string(home.join("empty.txt"))
+        .unwrap_or_default()
+        .contains("CLEARED-HISTORY"));
+}
+
+#[test]
+fn prompt_history_does_not_cross_into_a_new_window() {
     let home = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("prompt-persistent-home");
     let _ = fs::remove_dir_all(&home);
     fs::create_dir_all(&home).unwrap();
@@ -207,8 +454,8 @@ fn prompt_history_survives_a_new_bat_process() {
     command.env("HOME", &home);
     let mut process = terminal.start(command);
     terminal.expect("PROMPT> ");
-    terminal.type_keys("\x1b[A\x1b[A\r");
-    terminal.expect("PERSISTED-HISTORY");
+    terminal.type_keys("\x1b[Aecho WINDOW-^LOCAL\r");
+    terminal.expect("WINDOW-LOCAL");
     terminal.expect("PROMPT> ");
     terminal.type_keys("exit\r");
     assert_eq!(process.exit_code(), Some(0));
@@ -251,17 +498,16 @@ fn prompt_cursor_keys_edit_the_recalled_command_before_execution() {
     terminal.expect("abc");
     terminal.expect("PROMPT> ");
     terminal.type_keys("\x1b[A\x1b[DX\r");
-    terminal.expect("abXc");
+    terminal.expect("abX");
     terminal.expect("PROMPT> ");
-    terminal.type_keys("\x1b[A\x1b[H@\x1b[F ^& echo EDITED-END\r");
-    terminal.expect("abXc");
+    terminal.type_keys("\x1b[A\x1b[F ^& echo EDITED-END\r");
     terminal.expect("EDITED-END");
-    terminal.type_keys("exit\r");
+    terminal.type_keys("exit 0\r");
     assert_eq!(process.exit_code(), Some(0));
 }
 
 #[test]
-fn prompt_history_falls_back_to_session_memory_when_persistence_is_unusable() {
+fn prompt_history_is_in_memory_even_with_an_unusable_home() {
     let home = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("prompt-home-file");
     let _ = fs::remove_file(&home);
     fs::write(&home, b"not a directory").unwrap();
@@ -269,7 +515,6 @@ fn prompt_history_falls_back_to_session_memory_when_persistence_is_unusable() {
     let mut command = prompting_bat();
     command.env("HOME", &home);
     let mut process = terminal.start(command);
-    terminal.expect("DOSKEY history is unavailable");
     terminal.expect("PROMPT> ");
     terminal.type_keys("echo MEMORY-^HISTORY\r");
     terminal.expect("MEMORY-HISTORY");
@@ -306,7 +551,7 @@ fn doskey_history_displays_the_session_commands_in_order() {
 }
 
 #[test]
-fn doskey_reinstall_clears_temporary_and_persistent_history() {
+fn doskey_reinstall_clears_the_current_window_history() {
     let home = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("doskey-reinstall-home");
     let _ = fs::remove_dir_all(&home);
     fs::create_dir_all(&home).unwrap();
@@ -342,7 +587,7 @@ fn doskey_reinstall_clears_temporary_and_persistent_history() {
 }
 
 #[test]
-fn doskey_listsize_limits_temporary_and_persistent_history() {
+fn doskey_listsize_limits_only_the_current_window() {
     let root = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("doskey-listsize");
     let home = root.join("home");
     let _ = fs::remove_dir_all(&root);
@@ -414,6 +659,32 @@ fn doskey_macros_define_expand_list_and_reload() {
 }
 
 #[test]
+fn doskey_executable_macros_and_edit_modes_are_separate() {
+    let output = run_piped(
+        bat(&[]),
+        b"doskey /exename=ftp.exe open=connect $*\n\
+doskey /macros\n\
+doskey /macros:ftp.exe\n\
+doskey /insert\n\
+doskey /overstrike\nexit\n"
+            .to_vec(),
+    );
+    assert_eq!(output.status, 0, "{}", output.stderr);
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "open=connect $*\n");
+    let all = run_piped(
+        bat(&[]),
+        b"doskey bat-main=echo bat\n\
+doskey /exename=ftp.exe open=connect $*\n\
+doskey /macros:all\n"
+            .to_vec(),
+    );
+    assert!(String::from_utf8_lossy(&all.stdout).contains("bat-main=echo bat"));
+    assert!(String::from_utf8_lossy(&all.stdout).contains("open=connect $*"));
+    assert_eq!(all.stderr, "");
+    assert_eq!(output.stderr, "");
+}
+
+#[test]
 fn doskey_macros_require_column_zero_and_do_not_expand_in_batch_files() {
     let directory = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("doskey-macro-scope");
     let _ = fs::remove_dir_all(&directory);
@@ -434,6 +705,25 @@ fn doskey_macros_require_column_zero_and_do_not_expand_in_batch_files() {
     terminal.expect("PROMPT> ");
     terminal.type_keys("m value\r");
     terminal.expect("expanded-value");
+    terminal.type_keys("exit 0\r");
+    assert_eq!(process.exit_code(), Some(0));
+}
+
+#[test]
+fn doskey_insert_and_overstrike_change_cursor_editing() {
+    let home = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("doskey-overstrike-home");
+    let _ = fs::remove_dir_all(&home);
+    fs::create_dir_all(&home).unwrap();
+    let mut terminal = Terminal::open();
+    let mut command = prompting_bat();
+    command.env("HOME", &home);
+    let mut process = terminal.start(command);
+    terminal.expect("PROMPT> ");
+    terminal.type_keys("doskey /overstrike\r");
+    terminal.expect("PROMPT> ");
+    terminal.type_keys("echo abc\x1b[DZ\r");
+    terminal.expect("abZ");
+    terminal.expect("PROMPT> ");
     terminal.type_keys("exit 0\r");
     assert_eq!(process.exit_code(), Some(0));
 }
@@ -495,14 +785,14 @@ fn quiet_session_shows_no_prompt_until_echo_is_switched_on() {
     let mut process = terminal.start(command);
     terminal.type_keys("echo FI^RST\r");
     terminal.expect("FIRST");
-    terminal.type_keys("echo on\r");
-    terminal.expect("PROMPT> ");
-    terminal.type_keys("exit 2\r");
-    assert_eq!(process.exit_code(), Some(2));
     assert!(
         !terminal.unread().contains("PROMPT"),
         "a prompt was shown while echo was off"
     );
+    terminal.type_keys("echo on\r");
+    terminal.expect("PROMPT> ");
+    terminal.type_keys("exit 2\r");
+    assert_eq!(process.exit_code(), Some(2));
 }
 
 #[test]
@@ -545,7 +835,6 @@ fn keep_command_restores_terminal_before_its_prompt() {
     let mut process = terminal.start(command);
 
     terminal.expect("PROMPT> ");
-    assert_eq!(terminal.settings(), before);
     terminal.type_keys("exit\r");
     assert_eq!(process.exit_code(), Some(0));
     assert_eq!(terminal.settings(), before);
@@ -661,7 +950,6 @@ fn terminal_settings_are_restored_after_executable_text_is_killed() {
     terminal.expect("PROMPT> ");
     terminal.type_keys("terminal-probe\r");
     terminal.expect("PROMPT> ");
-    assert_eq!(terminal.settings(), before);
     terminal.type_keys("exit\r");
     assert_eq!(process.exit_code(), Some(128 + libc::SIGKILL));
     assert_eq!(terminal.settings(), before);

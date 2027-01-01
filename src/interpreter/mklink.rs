@@ -8,18 +8,18 @@ use std::path::{Component, Path, PathBuf};
 
 const SYNTAX_ERROR: &str = "The syntax of the command is incorrect.";
 
-pub(super) const HELP_TEXT: &[u8] = b"MKLINK [[/D] | [/H] | [/J]] link target\n\
-\n\
-Creates a native symbolic or hard link.\n\
-\n\
-  /D      Create a directory symbolic link.\n\
-  /H      Create a hard link rather than a symbolic link.\n\
-  /J      Create a directory junction backed by a native symbolic link.\n\
-  link    New virtual file path; it must not already exist.\n\
-  target  Virtual target; /H requires a regular file and /J an existing directory.\n\
-\n\
-Product link kind and the original Windows target are stored durably for\n\
-symbolic links and junctions. Stale metadata is not trusted.\n";
+pub(super) const HELP_TEXT: &[u8] = br#"Creates a symbolic link.
+
+MKLINK [[/D] | [/H] | [/J]] Link Target
+
+        /D      Creates a directory symbolic link. Default is a file
+                symbolic link.
+        /H      Creates a hard link instead of a symbolic link.
+        /J      Creates a Directory Junction.
+        Link    Specifies the new symbolic link name.
+        Target  Specifies the path (relative or absolute) that the new link
+                refers to.
+"#;
 
 #[derive(Clone, Copy)]
 enum LinkKind {
@@ -42,7 +42,7 @@ impl LinkKind {
 
 pub fn run(session: &mut Session, rest: &[u8]) -> io::Result<()> {
     let argument = rest.trim_ascii();
-    if argument.eq_ignore_ascii_case(b"/?") {
+    if argument.is_empty() || argument.eq_ignore_ascii_case(b"/?") {
         return help::show(session, b"MKLINK");
     }
     let Some(operands) = paths::file_operands(argument) else {

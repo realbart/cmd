@@ -40,9 +40,9 @@ DIR [drive:][path][pattern] [/A[:attributes]] [/B] [/C] [/D] [/L] [/N]\n\
 \n\
 Plain DIR uses the detailed layout. Current detailed rows use modified UTC\n\
 time until the culture service exists, followed by file/directory counts and\n\
-available bytes. Volume label/serial headers, culture-aware dates, recursion,\n\
+available bytes. Volume label/serial headers, culture-aware dates,\n\
 sorting, owner/stream/short-name fields and paging remain\n\
-open. Other attribute selectors, sorting options, recursion, time-field options,\n\
+open. Other attribute selectors, sorting options, time-field options,\n\
 multiple patterns and directory-spanning patterns are not accepted.\n";
 
 struct DirOptions {
@@ -95,19 +95,94 @@ pub fn run(session: &mut Session, rest: &[u8]) -> io::Result<()> {
         }
     };
     if options.recursive {
-        if !options.bare {
-            session.fail("Detailed DIR /S output is not implemented yet.");
-            return Ok(());
-        }
-        if let Some(output) = recursive_bare(
-            session,
-            directory,
-            pattern,
-            options.lowercase,
-            options.attributes.as_deref(),
-        )? {
+        let output = if options.bare {
+            recursive_bare(
+                session,
+                directory,
+                pattern,
+                options.lowercase,
+                options.attributes.as_deref(),
+            )?
+        } else {
+            recursive_detailed(session, directory, pattern, &options)?
+        };
+        if let Some(output) = output {
             session.set_status(0);
             session.print(&output)?;
+        }
+
+        fn recursive_detailed(
+            session: &mut Session,
+            directory: &str,
+            pattern: &str,
+            options: &DirOptions,
+        ) -> io::Result<Option<Vec<u8>>> {
+            let shown_directory = match session.drives.shown(directory) {
+                Ok(directory) => directory,
+                Err(error) => {
+                    session.fail(&path_error(error));
+                    return Ok(None);
+                }
+            };
+            let found = match session.drives.entries(directory) {
+                Ok(entries) => entries,
+                Err(error) => {
+                    session.fail(&path_error(error));
+                    return Ok(None);
+                }
+            };
+            let children = found
+                .iter()
+                .filter(|entry| entry.file_type.is_dir())
+                .map(|entry| entry.name.clone())
+                .collect::<Vec<_>>();
+            let available_bytes = session.drives.available_bytes(directory).ok();
+            let mut entries = found
+                .into_iter()
+                .filter(|entry| {
+                    attributes_match(
+                        options.attributes.as_deref(),
+                        entry.name.starts_with('.'),
+                        entry.file_type.is_dir(),
+                        entry.file_type.is_symlink(),
+                    ) && wildcard_matches(pattern, &entry.name)
+                })
+                .map(|entry| DisplayEntry {
+                    name: if options.lowercase {
+                        entry.name.to_ascii_lowercase()
+                    } else {
+                        entry.name
+                    },
+                    directory: entry.file_type.is_dir(),
+                    size: entry.size,
+                    modified: entry.modified,
+                    created: entry.created,
+                    accessed: entry.accessed,
+                })
+                .collect::<Vec<_>>();
+            sort_entries(
+                &mut entries,
+                options.lowercase,
+                options.sort.as_deref(),
+                options.time_field,
+            );
+            let mut output = render_detailed(&entries, options, &shown_directory, available_bytes);
+            for child in children {
+                let child_path = if directory.ends_with('\\') {
+                    format!("{directory}{child}")
+                } else {
+                    format!("{directory}\\{child}")
+                };
+                if let Some(child_output) =
+                    recursive_detailed(session, &child_path, pattern, options)?
+                {
+                    output.push(b'\n');
+                    output.extend_from_slice(&child_output);
+                } else {
+                    return Ok(None);
+                }
+            }
+            Ok(Some(output))
         }
         return Ok(());
     }

@@ -203,7 +203,8 @@ Required flag/value separation:
   are still supplied by the shared filesystem service.
 - `/S /B` recursively lists full virtual paths for matches, visiting entries in
   each directory in case-folded order and never following symlink directories.
-  Detailed `/S` headers/summaries remain open.
+  Detailed `/S` renders a complete header, rows and summary for each visible
+  directory in depth-first order.
 
 Defaults and presets:
 

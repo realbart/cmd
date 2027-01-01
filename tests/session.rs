@@ -374,10 +374,15 @@ fn echo_help_uses_one_shared_help_source() {
 #[test]
 fn doskey_help_uses_one_shared_help_source() {
     let direct = session("doskey /?\n");
-    let utility = session("help doskey\n");
-    assert!(direct.stdout.starts_with(b"DOSKEY /HISTORY\n"));
-    assert_eq!(utility.stdout, direct.stdout);
+    assert!(direct
+        .stdout
+        .starts_with(b"Edits command lines, recalls Windows commands"));
     assert_eq!(direct.stderr, "");
+    let bare = session("doskey\n");
+    assert_eq!(bare.stdout, b"");
+    assert_eq!(bare.stderr, "");
+    let utility = session("help doskey\n");
+    assert_eq!(utility.stdout, direct.stdout);
     assert_eq!(utility.stderr, "");
 }
 
@@ -430,9 +435,22 @@ fn call_help_uses_one_shared_help_source() {
 fn mklink_help_uses_one_shared_help_source() {
     let direct = session("mklink /?\n");
     let utility = session("help mklink\n");
+    let bare = session("mklink\n");
+    assert!(direct.stdout.starts_with(b"Creates a symbolic link.\n"));
+    assert_eq!(bare.stdout, direct.stdout);
+    assert_eq!(bare.stderr, "");
+    assert_eq!(utility.stdout, direct.stdout);
+    assert_eq!(direct.stderr, "");
+    assert_eq!(utility.stderr, "");
+}
+
+#[test]
+fn xcopy_help_resolves_the_external_module() {
+    let direct = session("xcopy /?\n");
+    let utility = session("help xcopy\n");
     assert!(direct
         .stdout
-        .starts_with(b"MKLINK [[/D] | [/H] | [/J]] link target\n"));
+        .starts_with(b"XCOPY source target [/S] [/E] [/Y] [/Q]\n"));
     assert_eq!(utility.stdout, direct.stdout);
     assert_eq!(direct.stderr, "");
     assert_eq!(utility.stderr, "");

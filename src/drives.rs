@@ -2,6 +2,7 @@
 
 use crate::lookup;
 use crate::mappings::MountTable;
+use crate::text::fold;
 use crate::virtual_path::{split_drive, VirtualPath};
 use std::collections::BTreeMap;
 use std::env;
@@ -153,6 +154,31 @@ impl Drives {
                 name,
                 path: entry.path(),
                 file_type,
+                size: metadata.len(),
+                modified: metadata.modified().ok(),
+                created: metadata.created().ok(),
+                accessed: metadata.accessed().ok(),
+            });
+        }
+        let existing = visible
+            .iter()
+            .map(|entry| fold(entry.name.as_bytes()))
+            .collect::<std::collections::BTreeSet<_>>();
+        for (name, native) in self.mounts.mounted_children(&virtual_directory) {
+            if existing.contains(&fold(name.as_bytes())) {
+                continue;
+            }
+            let Some(native) = native else {
+                continue;
+            };
+            let metadata = fs::metadata(&native).map_err(PathError::Io)?;
+            if !metadata.is_dir() {
+                continue;
+            }
+            visible.push(DirectoryEntry {
+                name,
+                path: native,
+                file_type: metadata.file_type(),
                 size: metadata.len(),
                 modified: metadata.modified().ok(),
                 created: metadata.created().ok(),

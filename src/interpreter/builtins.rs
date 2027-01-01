@@ -2,8 +2,8 @@
 
 use super::session::Session;
 use super::{
-    call, cd, copy, del, dir, doskey, echo, endlocal, goto, md, mklink, move_, prompt, r#exit, rd,
-    rem, ren, set, setlocal, shift, type_,
+    call, cd, copy, del, dir, echo, endlocal, goto, md, mklink, move_, prompt, r#exit, rd, rem,
+    ren, set, setlocal, shift, type_,
 };
 use crate::command_line::without_echo_suppression;
 use crate::text::fold;
@@ -41,7 +41,6 @@ pub fn run(session: &mut Session, text: &[u8]) -> io::Result<bool> {
         b"TYPE" => type_::run(session, rest)?,
         b"DIR" => dir::run(session, rest)?,
         b"DEL" | b"ERASE" => del::run(session, rest)?,
-        b"DOSKEY" => doskey::run(session, rest)?,
         b"MOVE" => move_::run(session, rest)?,
         b"COPY" => copy::run(session, rest)?,
         b"REN" | b"RENAME" => ren::run(session, rest)?,

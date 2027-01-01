@@ -11,10 +11,14 @@ use std::process::Command;
 const CMD_SOURCE: &str = "commands/cmd.rs";
 const HELP_SOURCE: &str = "commands/help.rs";
 const TREE_SOURCE: &str = "commands/tree.rs";
+const DOSKEY_SOURCE: &str = "commands/doskey.rs";
+const XCOPY_SOURCE: &str = "commands/xcopy.rs";
 const SHARED_SOURCE: &str = "src/module_interface.rs";
 const CMD_COMMAND_FILE: &str = "cmd.exe";
 const HELP_COMMAND_FILE: &str = "help.exe";
 const TREE_COMMAND_FILE: &str = "tree.exe";
+const DOSKEY_COMMAND_FILE: &str = "doskey.exe";
+const XCOPY_COMMAND_FILE: &str = "xcopy.exe";
 /// The directory of a profile under which cargo puts every `OUT_DIR`. How deep
 /// below it differs between cargo versions.
 const BUILD_DIRECTORY: &str = "build";
@@ -24,6 +28,8 @@ fn main() {
         CMD_SOURCE,
         HELP_SOURCE,
         TREE_SOURCE,
+        DOSKEY_SOURCE,
+        XCOPY_SOURCE,
         SHARED_SOURCE,
         "build.rs",
         "build_version.rs",
@@ -48,6 +54,16 @@ fn main() {
     install_module(&help, &output);
     make_data_file(&output);
     build_module(TREE_SOURCE, "tree", &dos_directory.join(TREE_COMMAND_FILE));
+    build_module(
+        DOSKEY_SOURCE,
+        "doskey",
+        &dos_directory.join(DOSKEY_COMMAND_FILE),
+    );
+    build_module(
+        XCOPY_SOURCE,
+        "xcopy",
+        &dos_directory.join(XCOPY_COMMAND_FILE),
+    );
     let obsolete = dos_directory.join("help.com");
     match fs::remove_file(&obsolete) {
         Ok(()) => {}

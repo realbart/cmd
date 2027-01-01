@@ -1,7 +1,10 @@
 # DOSKEY
 
 **Priority:** User-requested DOSKEY emulation; default target: interactive
-command history and completion.
+command history and completion. `DOSKEY` is an external `doskey.exe` command
+module, not an internal command. Runtime `/ ?` is owned by that module.
+The line editor is enabled by default for interactive `bat` sessions; invoking
+DOSKEY.EXE is not required to install or activate it.
 
 ## Implemented history subset
 
@@ -10,28 +13,47 @@ After a line is submitted, Up recalls earlier entries and Down moves forward
 toward the empty in-progress line. Page Up recalls the first entry and Page
 Down recalls the newest entry. A recalled line may be edited before submission.
 
-Submitted lines are also saved as a bounded 1000-entry per-user/per-host
-history in `~/.bat/history/<host>`. A new process loads that history through
-the shared atomic locked state protocol; an account without a usable home uses
-in-memory history only. History write/read failure is reported as a warning and
-does not make the command fail. Concurrent sessions append through
-the same lock and never partially write a history file.
+The history buffer is scoped to one interactive window/process and starts empty.
+F7 and Up/Down never read or load history from another process. Command history
+is not written to disk.
 
 Non-interactive and redirected command input retains its existing byte-stream
 behavior and does not use the terminal editor.
 
 ## Implemented completion subset
 
-Tab completes the current token against internal command names when it is the
-first word and against visible entries in the current or typed directory.
-One match adds a trailing separator: a blank for a command or file and `\` for
-a directory. Multiple matches extend to their case-insensitive common prefix.
-Quoted file prefixes are completed and retain their opening quote. A completed
-file name containing blanks is emitted inside quotes.
+Tab completes the current token from an alphabetically ordered candidate list.
+Without a prefix, `dir <Tab>` selects the first visible filesystem entry.
+With a prefix, selection starts at the first case-insensitive match from that
+point. Repeated Tab cycles through the matches. A unique match or each cycled
+match adds the normal separator; names containing blanks are enclosed in
+quotes. Up/Down history navigation is independent from Tab cycling.
+A directory match ends at the directory name, with no automatic trailing
+backslash. Backslash is typed explicitly to begin completion inside that
+directory; that backslash resets the candidate cycle for the child path.
 
 Left/Right, Home/End and insertion are interpreted from the terminal-delivered
 line before execution. This preserves canonical terminal ownership and existing
 child-process restoration guarantees.
+
+F7 displays a popup-style numbered session-history list with the newest entry
+selected and `▸` at the selection. It redraws in place rather than becoming a
+permanent transcript. Up and Down move the selection and Enter executes it.
+F2 displays
+`Enter char to copy up to:`, then copies the previous command up to but not
+including the next typed character from the current cursor position.
+Right Arrow and F1 copy byte `N` from the current template command when the
+insertion position is `N-1`; the copied character is inserted into the current
+line and the position advances. The template is the last submitted command,
+or the history entry most recently selected with Up/Page Up/F7. User typing at
+that position replaces the existing displayed character; it does not replace
+or advance the independent template. Deleting characters changes only the
+current line. Consequently, after typing `ech`, Right copies the fourth
+template byte; after typing `eX`, Right still copies the third template byte;
+after recalling `dir`, clearing the line, and pressing Right, the copied
+sequence starts at `d`.
+When the insertion position has reached the template length, Right/F1 is a
+no-op; it never falls through to an older or newer history entry.
 
 ## Still open
 
@@ -52,15 +74,25 @@ Macros remain temporary session state. Persistence is explicit:
 `DOSKEY /REINSTALL` clears the in-memory and persistent command history.
 `DOSKEY /LISTSIZE=count` sets the bounded history size from 1 through 10000 and
 applies the new bound to both session and persisted entries.
+Normal typing starts in overstrike mode: at a cursor before the end it replaces
+the current character. `/INSERT` switches to insertion and `/OVERSTRIKE`
+restores the default.
 
-Insertion/overstrike, executable-specific macro buffers and macro import errors beyond the
-documented line format remain open. The first 1000-entry history policy is
-product-owned until configuration is specified.
+`/EXENAME=exename` selects a macro buffer for subsequent definitions.
+`/MACROS:ALL` lists every buffer and `/MACROS:exename` lists one buffer; default
+macros use `BAT`. `/INSERT` enables insertion and `/OVERSTRIKE` replacement.
+F1 copies one template character, F3 the remainder, F4 deletes through the next
+typed character, F5 copies the whole template, F6 inserts Ctrl+Z, F8 cycles
+history entries matching the current prefix, F9 selects by number, ALT+F7
+clears history, and ALT+F10 clears macros. Ctrl+Left/Right moves by word.
+
+Macro import requires one valid `name=text` line per record; an invalid record
+reports an explicit error and no later records are silently accepted.
 
 ## Next
 
-Remaining cursor word movement, F-key template editing, insert/overstrike mode
-and the open utility options above.
+No DOSKEY behavior listed in this document remains unspecified. Other
+host-terminal-specific F-key encodings may require a compatibility profile.
 
 Source: [Microsoft DOSKEY reference](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/doskey),
 updated 2025-10-22.

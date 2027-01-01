@@ -37,6 +37,90 @@ and `specifications/04-shared-state/01-state-files.md` exists; creating a link
 without durable, verified metadata would silently violate the filesystem
 contract.
 
+## Correction: DOSKEY external command and real terminal editor
+
+Specs: `specifications/08-command-catalogue-and-utilities/03-external-commands.md`,
+`help/doskey.md` and `07-command-interpreter-and-batch/02-interactive-prompt.md`.
+Status: **done**.
+
+- DOSKEY was incorrectly registered as a builtin. It is now a loadable
+  `doskey.exe` module in the DOS directory; the host exposes only the session
+  state service.
+- Bare `DOSKEY` is silent and successful. `DOSKEY /?` is owned by the module;
+  `HELP DOSKEY` resolves that same module help.
+- The previous arrow handling waited for Enter and only parsed escape bytes
+  afterward. The prompt reader now enters noncanonical/no-echo mode while
+  waiting for keys, redraws immediately for arrows/Home/End/Tab/editing, and
+  restores termios before command execution.
+- Bare `MKLINK` now displays `MKLINK /?` help, matching the supplied Windows
+  observation.
+
+## Current item: DOSKEY Windows completion and F-key behavior
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/doskey.md`,
+Microsoft DOSKEY reference plus the user's measured terminal behavior.
+Status: **done**.
+
+- Alphabetic first-match cycling, F7 history selection, F2 template copy and
+  the remaining documented DOSKEY F-key/edit modes are implemented.
+- Next item: consolidate GOTO malformed forms against the recorded reference.
+
+## Current item: GOTO malformed forms
+
+Specs: `specifications/08-command-catalogue-and-utilities/help/goto.md`,
+`specifications/07-command-interpreter-and-batch/04-batch-and-flow-control.md`.
+Status: **blocked on in-batch malformed evidence; measured subset done**.
+
+- Recorded evidence proves `goto one two` selects `one` and outside-batch
+  missing/no-label status behavior. It does not prove whether malformed
+  in-batch GOTO continues or ends, so that edge remains blocked.
+
+## Current item: CALL missing targets
+
+Specs: `specifications/08-command-catalogue-and-utilities/help/call.md`,
+Microsoft CALL reference.
+Status: **done**.
+
+- A missing non-label CALL target follows normal external lookup: emit the
+  standard command-not-recognized diagnostic, set 9009, and continue the
+  calling batch.
+- `CALL absent` emits command-not-recognized, records 9009, and the caller
+  executes the next line.
+
+## Current item: batch $PATH parameter modifiers
+
+Specs: Microsoft CALL reference and
+`specifications/08-command-catalogue-and-utilities/help/call.md`.
+Status: **done**.
+
+- Implement `%~$PATH:n` and compound modifiers by resolving `n` through the
+  session's virtual PATH, then applying `f/d/p/n/x`.
+- The argument is searched in virtual PATH order. `%~$PATH:1`, `%~dp$PATH:1`
+  and `%~nx$PATH:1` expand from the first regular match.
+
+## Current item: %~z parameter size modifier
+
+Specs: Microsoft CALL reference and
+`specifications/08-command-catalogue-and-utilities/help/call.md`.
+Status: **done**.
+
+- `%~z1` expands to the native regular-file byte length. Quoted parameters are
+  resolved through the same virtual filesystem as the path modifiers.
+- Existing regular files expand to exact byte length; missing files expand to
+  empty.
+
+## Current item: XCOPY external module
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/xcopy.md`.
+Status: **done**.
+
+- The specification claimed an initial external subset, but no XCOPY module,
+  marker, loader or test existed.
+- `xcopy.exe` is a trusted external module. `/S`, `/E`, `/V`, `/Y`, `/Q`
+  and one filename wildcard use shared enumerate/create/copy callbacks.
+- `/?`, direct module recognition and `HELP XCOPY` are wired; build recovery
+  restores the data-only command file.
+
 ## Current item: MOVE cross-filesystem file
 
 Spec: `specifications/08-command-catalogue-and-utilities/help/move.md`.
@@ -360,6 +444,288 @@ Status: **done**.
 - Double-quoted/default strings, single-quoted/usebackq strings, and
   backquoted/usebackq child commands all use the same tokenizer. Double-quoted
   usebackq remains a filename.
+
+## Current item: TREE /E C# layout parity
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/tree.md`.
+Source: `/home/bart/RiderProjects/bat/Tree/Program.cs`.
+Status: **done**.
+
+- Files now use the C# continuation column (`│`/`:`), directory branches
+  place emoji directly after the branch, child indentation follows last/middle
+  directory state, and file groups retain the C# separator line.
+- Hidden directories are removed before last-branch selection, preventing a
+  hidden entry from corrupting the final ornament.
+
+## Current item: DOSKEY and TREE final spec completion
+
+Specs: `help/doskey.md`, `help/tree.md`, Microsoft DOSKEY reference.
+Status: **done**.
+
+- DOSKEY: finish executable-scoped macros, `/MACROS:ALL|:exe`, `/INSERT`,
+  `/OVERSTRIKE`, F1/F3/F4/F5/F6/F8/F9, Ctrl+arrows, ALT+F7/F10.
+- TREE: classify directory symlinks as directory reparse entries and never
+  recurse into them; direct validation covers `/A`, `/E` and `/A /E`.
+- DOSKEY is active by default; DOSKEY.EXE only changes settings/macros/history.
+  The external module owns `/?` and bare invocation is silent/successful.
+- Terminal, macro-buffer, F-key, module-load, persistent-state, TREE layout and
+  build-recovery suites pass. Strict Clippy and diff checks pass.
+
+## Current item: user-observed TREE and DOSKEY corrections
+
+Specs: `help/tree.md`, `help/doskey.md`.
+Status: **in progress; promoted priority**.
+
+- TREE `/E /F`: remove redundant vertical continuation columns. A file group
+  belongs to the directory it is inside; it must not add an extra `│` for the
+  current nesting prefix.
+- DOSKEY F7: render a numbered popup-style history list in place, with one
+  selected marker and normal Windows F7 appearance, not a permanent transcript
+  that scrolls the prompt.
+- DOSKEY Right/F1: after a recalled line, Right inserts the next template
+  character and advances; F1 copies the character at the same template cursor.
+- DOSKEY Tab: completing a directory must insert its name only (no trailing
+  backslash). Typing a backslash explicitly means “descend and complete below
+  this directory” and starts a new completion cycle.
+- Next action: add the exact red regressions, then fix each renderer/editor
+  invariant without changing unrelated state behavior.
+
+## Current item: DOSKEY per-window history isolation
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/doskey.md`.
+Source: user's Windows observation on 2027-01-01.
+Status: **done**.
+
+- Live Up/Down/F7 history is owned by one interactive window/process and starts
+  empty.
+- Persistent history storage is an archive only; it must not be loaded into a
+  new window or make F7 show commands “since the beginning of time”.
+- A second Bat process starts with empty live history and cannot recall the
+  first process; persistent archive writes remain intact but are not loaded.
+
+## Current item: synthetic mount children in directory enumeration
+
+Spec: `specifications/06-virtual-paths-and-environment/03-virtual-path-resolution.md`.
+Status: **in progress**.
+
+- Deeper explicit mounts below a visible parent must be listed as synthetic
+  children even when their native root is elsewhere. Latest mount/exclusion
+  wins per case-folded child.
+- Planned regression: `C:=/`, `C:\Users=/home`, `C:\home=` exposes `Users`
+  in `C:\` and omits hidden native `home`.
+
+## Current item: TREE file-to-directory continuation
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/tree.md`.
+Source: user's 2027-01-01 `/E /F` output.
+Status: **done**.
+
+- Files inside a last child directory must still show the ancestor prefix,
+  followed by the branch column needed when that same directory has a child
+  directory below its file group.
+- Planned regression: `last-file-parent` with a file and `out/` child renders
+  `│   📄 file`, `│ │`, then `│ └─📁 out`.
+
+## Current item: DOSKEY Right template rule
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/doskey.md`.
+Source: user's measured Windows 10 sequence on 2027-01-01.
+Status: **done**.
+
+- Right/F1 use an independent template position equal to the current line
+  length/cursor, including after typed replacement or deletion. Up changes
+  that template; ordinary typing does not.
+- Last submitted or recalled line is an independent template. Right/F1 copies
+  by index, stops at template length, and typed/deleted bytes do not mutate it.
+  Default overstrike replaces at an existing cursor position.
+
+## Current item: XCOPY /S empty-directory distinction
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/xcopy.md`.
+Status: **done**.
+
+- `/S` must recurse only through subtrees that contain regular files.
+- `/E` must create empty directories and implies recursion.
+- `/S` omits fileless subtrees; `/E` creates them and implies recursion.
+
+## Current item: XCOPY /V verification
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/xcopy.md`.
+Status: **done**.
+
+- Pass `/V` through to the shared COPY primitive's read-back verification for
+  every regular file copied by XCOPY.
+- `/V` now reaches the shared COPY `verify` parameter, preserving binary mode.
+  The test proves NUL-containing bytes and absence of an EOF marker.
+
+## Current item: XCOPY source wildcard
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/xcopy.md`.
+Status: **done**.
+
+- One `*`/`?` filename pattern is enumerated through shared filesystem state;
+  only regular matches are copied, and `/Q`/`/V` remain active.
+
+## Current item: XCOPY /C continuation
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/xcopy.md`.
+Status: **done**.
+
+- `/C` continues after per-file copy failures, copies later files, prints the
+  successful count, and exits nonzero if any file failed.
+- `/C` copies the later valid file after a collision, reports one successful
+  copy, and exits 1.
+
+## Current item: EXIT invalid quoted and oversized status
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/exit.md`.
+Status: **done**.
+
+- A quoted decimal and a decimal wider than signed 64-bit are invalid text and
+  therefore produce status 0; omitted status still preserves current errorlevel.
+- Quoted and >i64 decimal both returned 0 while caller continued.
+
+## Current item: DIR /P interactive paging
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/dir.md`.
+Status: **in progress**.
+
+- Reuse terminal dimensions and the host input reader to page rendered output.
+  Redirected output never prompts or changes bytes.
+- Planned regression: 30 bare entries on a small terminal pause once, consume
+  Enter, then print the remainder.
+
+## Current item: XCOPY explicit file with /I
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/xcopy.md`.
+Status: **done**.
+
+- `/I` copies an explicit regular file as its basename into the target
+  directory. Without `/I`, destination ambiguity remains explicit and open.
+
+## Current item: CALL quoting and redirection
+
+Specs: `specifications/08-command-catalogue-and-utilities/help/call.md`,
+Windows CALL command-text behavior.
+Status: **done**.
+
+- CALL's second expansion is reparsed by the normal parser, so quoted text and
+  redirections must remain structured rather than becoming literal bytes.
+- `CALL echo "x y" > out.txt` is parsed on the second pass: quotes remain data,
+  redirection is applied, the pre-redirection space is preserved, and the
+  caller continues.
+
+## Current item: XCOPY omitted destination
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/xcopy.md`.
+Status: **done**.
+
+- Accept one source argument and use the current virtual directory as target.
+- Omitted target resolves to the current virtual directory and copies the
+  source directory contents there with the normal summary.
+
+## Current item: XCOPY /I and /F
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/xcopy.md`.
+Status: **done**.
+
+- `/I` and `/F` are accepted. `/I` retains directory-target policy and `/F`
+  retains full source-to-target output.
+
+## Current item: XCOPY /L listing
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/xcopy.md`.
+Status: **done**.
+
+- `/L` runs the same regular-file selection and emits source-to-target names
+  without creating directories or copying bytes.
+- `/L` prints selected full paths, creates nothing and reports zero copies.
+
+## Current item: XCOPY hidden selection
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/xcopy.md`,
+`specifications/06-virtual-paths-and-environment/08-linux-hidden-attributes.md`.
+Status: **done**.
+
+- Default XCOPY skips dot-name hidden files/directories on Linux.
+- `/H` includes them and, for recursive modes, traverses hidden directories.
+- Default excludes hidden files/directories; `/H` includes both and recurses
+  into hidden directories.
+
+## Current item: XCOPY /T tree-only copy
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/xcopy.md`.
+Status: **done**.
+
+- `/T` copies directory structure only. Combined `/E` includes fileless
+  subtrees; without `/E`, only directories on file-containing branches exist.
+- `/T` creates directory branches, copies no files, and reports zero files.
+
+## Current item: XCOPY /P confirmation service
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/xcopy.md`.
+Status: **done**.
+
+- Add a versioned module prompt callback that reuses the host's existing
+  confirm reader.
+- `/P` asks for each selected regular file and skips a negative/EOF answer.
+- Versioned prompt callback reuses host confirmation. YES copied the first
+  match, NO skipped the second, and the summary counted one.
+
+## Current item: XCOPY /W start wait
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/xcopy.md`.
+Status: **in progress**.
+
+- Add a versioned wait callback to the module prompt ABI.
+- `/W` prints the wait prompt and consumes one input line before source
+  enumeration.
+
+## Current item: XCOPY /-Y overwrite confirmation
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/xcopy.md`.
+Status: **in progress**.
+
+- Enumerate existing destination files before each copy.
+- `/Y` overwrites without asking; `/-Y` asks once for each existing target and
+  skips a negative answer.
+
+## Current item: SHIFT exhausted and nested frames
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/shift.md`.
+Status: **done**.
+
+- Exhaust repeated SHIFT without underflow, retain `%*`, and prove a called
+  label's shifts do not alter its caller's argument frame.
+- Inner label exhausted `%0/%1/%2`; caller retained original `%1/%2/%*`.
+
+## Current item: TYPE partial multi-input failure
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/type.md`.
+Status: **done**.
+
+- TYPE writes prior operand bytes before reporting a later missing/directory
+  operand, then stops without appending later valid data.
+- Valid, missing, valid operands emitted only the first bytes and error 1.
+
+## Current item: detailed DIR /S
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/dir.md`.
+Status: **done**.
+
+- Reuse detailed rendering per traversed visible directory, with the same
+  options/attribute filters and one header/summary per directory.
+- Detailed `/S` emits each visited directory's header, filtered rows and
+  summary in depth-first order.
+
+## Current item: IF EXIST wildcard selection
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/if.md`.
+Status: **in progress**.
+
+- `IF EXIST pattern` accepts one `*`/`?` filename wildcard and uses shared
+  virtual enumeration; it is true when at least one visible entry matches.
+- Planned regression: matching files/directories, no match, and symlink entries.
 
 ## Current item: DOSKEY Page Up/Down history navigation
 

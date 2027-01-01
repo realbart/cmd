@@ -28,7 +28,9 @@ Sources: [DOS-era GOTO](https://www.easydos.com/goto.html),
 
 ## Still open
 
-- Malformed forms remain open.
+- Trailing words after a valid label are ignored. Outside a batch, a missing
+  target is silent and sets 1. Omitted/colon-only behavior inside batch remains
+  blocked pending direct evidence.
 - Duplicate labels select the first whole-name match, and backwards jumps are
   supported; bounded regressions cover a terminating backwards loop.
 - Consolidated tests for `GOTO` outside batch files and exact stream behavior.

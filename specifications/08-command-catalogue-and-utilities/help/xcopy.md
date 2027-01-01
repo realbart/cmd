@@ -7,7 +7,7 @@ Initial external-module subset. Windows 95 help lists `/A`, `/M`, `/D`, `/P`,
 Copy files and directory trees, with optional selection and prompting.
 
 ```text
-XCOPY source target [/S] [/E] [/Y] [/Q]
+XCOPY source [target] [/S] [/E] [/V] [/Y | /-Y] [/Q] [/C] [/I] [/F] [/L] [/H] [/T] [/P] [/W]
 ```
 
 ## Implemented
@@ -16,12 +16,32 @@ XCOPY source target [/S] [/E] [/Y] [/Q]
 - `/E` creates empty directories and enables recursive traversal.
 - `/Y` accepts non-interactive overwrite policy.
 - `/Q` suppresses per-file output but still prints the copied-file summary.
+- `/V` verifies each destination through the shared COPY primitive.
+- `/C` continues after per-file copy failures, reports a nonzero final status,
+  and includes only successful copies in the summary.
+- `/I` explicitly selects directory-target semantics for the current directory
+  copy policy.
+- `/F` selects full source-to-target names for per-file output.
+- `/L` lists the selected source-to-target names and performs no writes.
+- On Linux, dot-name hidden files are skipped unless `/H` is selected. `/H`
+  also permits recursive traversal into hidden directories.
+- `/T` copies directory structure only. Add `/E` to retain fileless subtrees.
+- `/P` asks once for each selected regular file. Only YES/Y copies it.
+- `/W` waits once before copying begins.
+- `/-Y` asks before replacing an existing target file. `/Y` suppresses that
+  overwrite confirmation.
+- One source filename wildcard selects regular entries in its virtual parent;
+  the target is a directory.
+- Omitted destination uses the current virtual directory.
+- With `/I`, an explicit regular-file source is copied as its basename into
+  the target directory. Without `/I`, that destination ambiguity remains
+  unsupported.
 - The command runs as a trusted external `.exe` module and uses host
   filesystem enumeration, directory creation, copy and stdout services.
 
 ## Still open
 
-- File wildcards, `/A`, `/M`, `/D`, `/P`, `/W`, `/V`, `/I`, `/J`, `/B`,
+- `/A`, `/M`, `/D`, `/J`, `/B`,
   `/COMPRESS`, prompting, timestamps/attributes and exclusion lists.
 - Exact collision, partial failure, source-is-file and destination ambiguity.
 - Integration into external `HELP XCOPY`.
@@ -34,7 +54,7 @@ XCOPY source target [/S] [/E] [/Y] [/Q]
 | `/S`, `/E` | Include subdirectories; `/E` includes empty ones in combination with `/S`. |
 | `/V` | Request verification. |
 
-Omitted destinations, ambiguous file-versus-directory targets, overwrite
+Ambiguous file-versus-directory targets, overwrite
 confirmation, wildcards, zero-length files and status codes need Windows 95
 tests. The DOS-era and modern sources differ in their description of `/M`:
 do not resolve the discrepancy without an experiment. Modern features such

@@ -7,9 +7,9 @@ to all sessions of the same user.
 |---|---|
 | `subst` mappings, hidden and system attributes | shared files |
 | Product-created link types and Windows targets | persistent per-user, per-host shared state |
-| Submitted DOSKEY command history | persistent per-user, per-host shared state |
 | Mounts from configuration and `-m` | each `bat` at start; inherited by nested interpreters and `START` |
 | Environment, active drive, current directory per drive, batch state | each interpreter process |
+| DOSKEY command history | memory owned by one interactive window/process only |
 
 Rules:
 
@@ -25,9 +25,7 @@ Rules:
   on Windows. State of an earlier boot is ignored. Product-created link
   metadata is the exception: it persists across restarts under
   `~/.bat/links/<host-name>/`, with the same ownership, permissions and
-  no-symlink requirements. DOSKEY history persists under
-  `~/.bat/history/<host-name>/` with the same protection and atomic update
-  rules. Its identity and failure rules are specified under
+  no-symlink requirements. Its identity and failure rules are specified under
   [Linux links](../06-virtual-paths-and-environment/04-filesystem-compatibility.md#persistent-link-metadata).
 - The current Linux state-file prototype keeps each boot's files in a separate
   `boot-<boot-id>` subdirectory. It does not delete older directories. A

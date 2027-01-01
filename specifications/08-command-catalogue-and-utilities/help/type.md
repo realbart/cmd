@@ -27,6 +27,8 @@ TYPE [drive:][path]file [...]
 - One `*`/`?` filename pattern per operand is implemented.
 - Exact compatibility for special files, read failures, partial output and
   multiple-input continuation.
+- A later missing operand stops processing: bytes from earlier operands are
+  already written and no later operand is attempted.
 - Code-page conversion; the initial implementation is deliberately byte based.
 
 **Acceptance:** A bounded test copies binary data without changing bytes,

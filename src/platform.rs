@@ -284,6 +284,36 @@ pub fn standard_input() -> impl Read {
     }))
 }
 
+/// Gives the DOSKEY line editor byte-wise input, restoring the terminal before
+/// a command starts.
+pub struct LineEditingGuard {
+    saved: libc::termios,
+}
+
+impl LineEditingGuard {
+    pub fn enter() -> io::Result<Self> {
+        let mut saved = unsafe { std::mem::zeroed() };
+        if unsafe { libc::tcgetattr(libc::STDIN_FILENO, &mut saved) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let mut editing = saved;
+        editing.c_lflag &= !(libc::ICANON | libc::ECHO);
+        editing.c_cc[libc::VMIN] = 1;
+        editing.c_cc[libc::VTIME] = 0;
+        if unsafe { libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, &editing) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(Self { saved })
+    }
+}
+
+impl Drop for LineEditingGuard {
+    fn drop(&mut self) {
+        // A missing terminal cannot be restored; do not touch another descriptor.
+        let _ = unsafe { libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, &self.saved) };
+    }
+}
+
 /// The columns of attached standard output; `None` for redirected output.
 pub fn terminal_width() -> Option<usize> {
     if !io::stdout().is_terminal() {

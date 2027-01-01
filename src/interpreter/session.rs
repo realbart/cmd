@@ -20,6 +20,7 @@ use std::process::Command;
 const HOME_VARIABLE: &str = "HOME";
 const CURRENT_DIRECTORY_VARIABLE: &[u8] = b"CD";
 const ERROR_LEVEL_VARIABLE: &[u8] = b"ERRORLEVEL";
+type DoskeyMacros = RefCell<BTreeMap<(Vec<u8>, Vec<u8>), (Vec<u8>, Vec<u8>)>>;
 
 /// `HOME` when that is an absolute path, as Linux programs expect, and otherwise
 /// that of the account.
@@ -62,10 +63,11 @@ pub struct Session {
     exit: Option<i32>,
     /// Raw host-split arguments of the currently executing external module.
     module_arguments: Vec<Vec<u8>>,
-    doskey_history: Option<StateStore>,
     doskey_lines: RefCell<Vec<Vec<u8>>>,
     doskey_history_limit: Cell<usize>,
-    doskey_macros: BTreeMap<Vec<u8>, (Vec<u8>, Vec<u8>)>,
+    doskey_macros: DoskeyMacros,
+    doskey_macro_scope: Vec<u8>,
+    doskey_insert_mode: bool,
 }
 
 impl Session {
@@ -85,23 +87,6 @@ impl Session {
             &context.mounts,
             &context.dos_directory,
         )?;
-        let doskey_history = context
-            .interactive
-            .then(|| {
-                home.as_ref().and_then(|home| {
-                    match StateStore::open_persistent_current(home, "history") {
-                        Ok(store) => Some(store),
-                        Err(error) => {
-                            let _ = writeln!(
-                            io::stderr(),
-                            "DOSKEY history is unavailable; using in-memory history only: {error}"
-                        );
-                            None
-                        }
-                    }
-                })
-            })
-            .flatten();
         let mut session = Self {
             home: home.clone(),
             dos_directory: context.dos_directory.clone(),
@@ -121,10 +106,11 @@ impl Session {
             leaving_batch: false,
             exit: None,
             module_arguments: Vec::new(),
-            doskey_history,
             doskey_lines: RefCell::new(Vec::new()),
             doskey_history_limit: Cell::new(1000),
-            doskey_macros: BTreeMap::new(),
+            doskey_macros: RefCell::new(BTreeMap::new()),
+            doskey_macro_scope: b"BAT".to_vec(),
+            doskey_insert_mode: false,
         };
         if let Some(warning) = warning {
             // There is no other place to report that standard error is closed.
@@ -303,12 +289,6 @@ impl Session {
         &self.module_arguments
     }
 
-    pub(crate) fn read_doskey_history(&self) -> Result<Option<Vec<u8>>, String> {
-        self.doskey_history
-            .as_ref()
-            .map_or(Ok(None), |store| store.read("history"))
-    }
-
     pub(crate) fn persistent_state(&self, namespace: &str) -> Result<StateStore, String> {
         let home = self
             .home
@@ -317,18 +297,8 @@ impl Session {
         StateStore::open_persistent_current(home, namespace)
     }
 
-    pub(crate) fn update_doskey_history(
-        &self,
-        change: impl FnOnce(Option<&[u8]>) -> Result<Vec<u8>, String>,
-    ) -> Result<(), String> {
-        self.doskey_history
-            .as_ref()
-            .map_or(Ok(()), |store| store.update("history", change))
-    }
-
-    pub(crate) fn clear_doskey_history(&self, payload: Vec<u8>) -> Result<(), String> {
+    pub(crate) fn clear_doskey_history(&self) {
         self.doskey_lines.borrow_mut().clear();
-        self.update_doskey_history(|_| Ok(payload))
     }
 
     pub(crate) fn set_doskey_lines(&self, lines: Vec<Vec<u8>>) {
@@ -352,17 +322,53 @@ impl Session {
         }
     }
 
-    pub(crate) fn set_doskey_macro(&mut self, name: &[u8], text: &[u8]) {
+    pub(crate) fn set_doskey_macro(&self, name: &[u8], text: &[u8]) {
+        let mut macros = self.doskey_macros.borrow_mut();
+        let key = (fold(&self.doskey_macro_scope), fold(name));
         if text.trim_ascii().is_empty() {
-            self.doskey_macros.remove(&fold(name));
+            macros.remove(&key);
         } else {
-            self.doskey_macros
-                .insert(fold(name), (name.to_vec(), text.to_vec()));
+            macros.insert(key, (name.to_vec(), text.to_vec()));
         }
     }
 
     pub(crate) fn doskey_macros(&self) -> Vec<(Vec<u8>, Vec<u8>)> {
-        self.doskey_macros.values().cloned().collect()
+        self.doskey_macros
+            .borrow()
+            .iter()
+            .filter(|((scope, _), _)| scope == &fold(b"BAT"))
+            .map(|(_, value)| value.clone())
+            .collect()
+    }
+
+    pub(crate) fn doskey_macros_for(&self, scope: &[u8]) -> Vec<(Vec<u8>, Vec<u8>)> {
+        let scope = fold(scope);
+        self.doskey_macros
+            .borrow()
+            .iter()
+            .filter(|((candidate, _), _)| candidate == &scope)
+            .map(|(_, value)| value.clone())
+            .collect()
+    }
+
+    pub(crate) fn doskey_all_macros(&self) -> Vec<(Vec<u8>, Vec<u8>)> {
+        self.doskey_macros.borrow().values().cloned().collect()
+    }
+
+    pub(crate) fn set_doskey_macro_scope(&mut self, scope: &[u8]) {
+        self.doskey_macro_scope = scope.to_vec();
+    }
+
+    pub(crate) fn clear_doskey_macros(&self) {
+        self.doskey_macros.borrow_mut().clear();
+    }
+
+    pub(crate) fn set_doskey_insert_mode(&mut self, insert: bool) {
+        self.doskey_insert_mode = insert;
+    }
+
+    pub(crate) fn doskey_insert_mode(&self) -> bool {
+        self.doskey_insert_mode
     }
 
     pub(crate) fn expand_doskey_macro(&self, line: &[u8]) -> Vec<u8> {
@@ -370,7 +376,9 @@ impl Session {
             .iter()
             .position(|byte| byte.is_ascii_whitespace())
             .unwrap_or(line.len());
-        let Some((_, text)) = self.doskey_macros.get(&fold(&line[..end])) else {
+        let key = (fold(b"BAT"), fold(&line[..end]));
+        let macros = self.doskey_macros.borrow();
+        let Some((_, text)) = macros.get(&key) else {
             return line.to_vec();
         };
         let arguments = &line[end..];

@@ -1,10 +1,10 @@
 [package]
 name = "bat"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 
 [package.metadata.bat]
-build-epoch = 1798502400
+build-epoch = 1798761600
 
 [lib]
 name = "bat"

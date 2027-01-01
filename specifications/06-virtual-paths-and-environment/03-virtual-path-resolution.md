@@ -13,7 +13,10 @@ in one place, so every file operation sees the same tree.
 
 The same abstraction owns directory enumeration. It resolves the listed
 directory once, enumerates its native entries, and returns only entries whose
-child path is still visible through the same mapping/exclusion table. Each
+child path is still visible through the same mapping/exclusion table. It also
+synthesizes direct virtual child directories from deeper explicit mounts whose
+native roots are outside the enumerated native directory. Latest mount or
+exclusion wins by case-folded child name. Each
 visible entry carries one common metadata record: name, normalized kind, byte
 size and modified, created and accessed timestamps where the platform supports
 them. Unsupported metadata fields remain explicitly unavailable rather than

@@ -2,13 +2,13 @@
 
 use super::help::COMMAND_NAMES;
 use super::prompt;
-use super::reader::{self, Input};
+use super::reader::Input;
 use super::session::Session;
 use crate::drives::DirectoryEntry;
+use crate::platform;
 use crate::text::fold;
-use std::io::{self, Read, Write};
+use std::io::{self, Read};
 
-const HISTORY_FORMAT: &[u8; 4] = b"HST1";
 const DEFAULT_HISTORY_LIMIT: usize = 1000;
 pub(crate) const MAX_HISTORY_LIMIT: usize = 10000;
 
@@ -17,6 +17,9 @@ pub struct History {
     index: Option<usize>,
     draft: Vec<u8>,
     limit: usize,
+    completion: Option<Completion>,
+    history_menu: bool,
+    history_menu_rows: usize,
 }
 
 impl Default for History {
@@ -26,23 +29,19 @@ impl Default for History {
             index: None,
             draft: Vec::new(),
             limit: DEFAULT_HISTORY_LIMIT,
+            completion: None,
+            history_menu: false,
+            history_menu_rows: 0,
         }
     }
 }
 
 impl History {
     pub fn load(session: &Session) -> Self {
-        let mut history = Self::default();
-        match session.read_doskey_history() {
-            Ok(Some(payload)) => match decode_history(&payload) {
-                Ok(lines) => history.lines = lines,
-                Err(error) => warn_history(error),
-            },
-            Ok(None) => {}
-            Err(error) => warn_history(error),
-        }
-        history.limit = session.doskey_history_limit();
-        trim_history(&mut history.lines, history.limit);
+        let history = Self {
+            limit: session.doskey_history_limit(),
+            ..Self::default()
+        };
         session.set_doskey_lines(history.lines.clone());
         history
     }
@@ -51,17 +50,6 @@ impl History {
         self.lines.push(line.to_vec());
         trim_history(&mut self.lines, self.limit);
         session.set_doskey_lines(self.lines.clone());
-        if let Err(error) = session.update_doskey_history(|payload| {
-            let mut lines = match payload {
-                Some(payload) => decode_history(payload)?,
-                None => Vec::new(),
-            };
-            lines.push(line.to_vec());
-            trim_history(&mut lines, self.limit);
-            Ok(encode_history(&lines))
-        }) {
-            warn_history(error);
-        }
     }
 }
 
@@ -70,75 +58,240 @@ pub fn read_line(
     input: &mut impl Read,
     history: &mut History,
 ) -> io::Result<Input> {
-    let input_line = match reader::read_line(input)? {
-        Input::Line(line) => line,
-        other => return Ok(other),
-    };
+    let _editing = platform::LineEditingGuard::enter()?;
     let mut line = Vec::new();
     let mut cursor = 0;
     history.lines = session.doskey_lines();
     history.limit = session.doskey_history_limit();
     history.index = None;
     history.draft.clear();
-    let mut rest = input_line.as_slice();
-    while let Some((&byte, tail)) = rest.split_first() {
+    history.completion = None;
+    history.history_menu = false;
+    loop {
+        let byte = match read_byte(input) {
+            Ok(Some(byte)) => byte,
+            Ok(None) => {
+                return if line.is_empty() {
+                    Ok(Input::End)
+                } else {
+                    Ok(Input::Line(line))
+                }
+            }
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {
+                return Ok(Input::Interrupted);
+            }
+            Err(error) => return Err(error),
+        };
         match byte {
-            b'\r' => rest = tail,
-            0x1b if tail.starts_with(b"[A") => {
-                recall_previous(session, history, &mut line)?;
-                cursor = line.len();
-                rest = &tail[2..];
+            b'\r' | b'\n' => {
+                if history.history_menu {
+                    clear_history_menu(session, history, &line)?;
+                }
+                history.history_menu = false;
+                session.print(b"\r\n")?;
+                if !line.is_empty() {
+                    history.remember(session, &line);
+                }
+                return Ok(Input::Line(line));
             }
-            0x1b if tail.starts_with(b"[B") => {
-                recall_next(session, history, &mut line)?;
-                cursor = line.len();
-                rest = &tail[2..];
+            0x04 => {
+                session.print(b"\r\n")?;
+                return Ok(Input::End);
             }
-            0x1b if tail.starts_with(b"[5~") => {
-                recall_edge(session, history, &mut line, false)?;
-                cursor = line.len();
-                rest = &tail[3..];
+            0x7f | 0x08 => {
+                history.completion = None;
+                if cursor > 0 {
+                    cursor -= 1;
+                    line.remove(cursor);
+                    redraw_at(session, &line, cursor)?;
+                }
             }
-            0x1b if tail.starts_with(b"[6~") => {
-                recall_edge(session, history, &mut line, true)?;
-                cursor = line.len();
-                rest = &tail[3..];
-            }
-            0x1b if tail.starts_with(b"[D") => {
-                cursor = cursor.saturating_sub(1);
-                rest = &tail[2..];
-            }
-            0x1b if tail.starts_with(b"[C") => {
-                cursor = (cursor + 1).min(line.len());
-                rest = &tail[2..];
-            }
-            0x1b if tail.starts_with(b"[H") || tail.starts_with(b"[1~") => {
-                cursor = 0;
-                rest = &tail[2..];
-            }
-            0x1b if tail.starts_with(b"[F") || tail.starts_with(b"[4~") => {
-                cursor = line.len();
-                rest = &tail[2..];
+            0x1b => {
+                history.completion = None;
+                let Some(second) = read_escape_start(input)? else {
+                    line.clear();
+                    cursor = 0;
+                    redraw_at(session, &line, cursor)?;
+                    continue;
+                };
+                if second == b'O' {
+                    match read_sequence_byte(input)? {
+                        Some(b'P') => copy_one_template(
+                            &history.lines,
+                            &mut line,
+                            &mut cursor,
+                            session.doskey_insert_mode(),
+                        ),
+                        Some(b'Q') => {
+                            copy_template(session, input, history, &mut line, &mut cursor)?
+                        }
+                        Some(b'R') => copy_template_remainder(history, &mut line, &mut cursor),
+                        Some(b'S') => delete_template_to(session, input, &mut line, &mut cursor)?,
+                        _ => {}
+                    }
+                    redraw_at(session, &line, cursor)?;
+                    continue;
+                }
+                if second != b'[' {
+                    continue;
+                }
+                let (final_byte, parameters) = read_control_sequence(input)?;
+                match final_byte {
+                    b'A' => {
+                        recall_previous(session, history, &mut line)?;
+                        cursor = line.len();
+                        if history.history_menu {
+                            render_history_menu(session, history)?;
+                        }
+                    }
+                    b'B' => {
+                        recall_next(session, history, &mut line)?;
+                        cursor = line.len();
+                        if history.history_menu {
+                            render_history_menu(session, history)?;
+                        }
+                    }
+                    b'C' if parameters == b"1;5" => cursor = word_right(&line, cursor),
+                    b'D' if parameters == b"1;5" => cursor = word_left(&line, cursor),
+                    b'C' => {
+                        copy_one_template(
+                            &history.lines,
+                            &mut line,
+                            &mut cursor,
+                            session.doskey_insert_mode(),
+                        );
+                    }
+                    b'D' => cursor = cursor.saturating_sub(1),
+                    b'H' => cursor = 0,
+                    b'F' => cursor = line.len(),
+                    b'~' => match parameters.as_slice() {
+                        b"1" => cursor = 0,
+                        b"4" => cursor = line.len(),
+                        b"5" => {
+                            recall_edge(session, history, &mut line, false)?;
+                            cursor = line.len();
+                        }
+                        b"6" => {
+                            recall_edge(session, history, &mut line, true)?;
+                            cursor = line.len();
+                        }
+                        b"12" => copy_template(session, input, history, &mut line, &mut cursor)?,
+                        b"15" => copy_whole_template(history, &mut line, &mut cursor),
+                        b"17" => {
+                            insert_byte(0x1A, &mut line, &mut cursor, session.doskey_insert_mode())
+                        }
+                        b"18" => select_history(session, history, &mut line, &mut cursor)?,
+                        b"19" => search_history(session, history, &mut line, &mut cursor)?,
+                        b"20" => {
+                            select_history_number(session, input, history, &mut line, &mut cursor)?
+                        }
+                        b"20;3" => clear_history(session, history)?,
+                        b"21;3" => session.clear_doskey_macros(),
+                        _ => {}
+                    },
+                    _ => {}
+                }
+                redraw_at(session, &line, cursor)?;
             }
             b'\t' => {
-                complete(session, &mut line)?;
+                complete(session, &mut line, history)?;
                 cursor = line.len();
-                rest = tail;
             }
             byte => {
-                line.insert(cursor, byte);
-                cursor += 1;
-                rest = tail;
+                history.completion = None;
+                insert_byte(byte, &mut line, &mut cursor, session.doskey_insert_mode());
+                redraw_at(session, &line, cursor)?;
             }
         }
     }
-    if !line.is_empty() {
-        history.remember(session, &line);
-    }
-    Ok(Input::Line(line))
 }
 
-fn complete(session: &Session, line: &mut Vec<u8>) -> io::Result<()> {
+fn read_byte(input: &mut impl Read) -> io::Result<Option<u8>> {
+    let mut byte = [0];
+    match input.read(&mut byte) {
+        Ok(0) => Ok(None),
+        Ok(_) => Ok(Some(byte[0])),
+        Err(error) => Err(error),
+    }
+}
+
+fn read_sequence_byte(input: &mut impl Read) -> io::Result<Option<u8>> {
+    read_byte(input)
+}
+
+fn read_escape_start(input: &mut impl Read) -> io::Result<Option<u8>> {
+    let mut descriptor = libc::pollfd {
+        fd: libc::STDIN_FILENO,
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    let ready = unsafe { libc::poll(&mut descriptor, 1, 25) };
+    if ready == 0 {
+        return Ok(None);
+    }
+    if ready < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    read_byte(input)
+}
+
+fn read_control_sequence(input: &mut impl Read) -> io::Result<(u8, Vec<u8>)> {
+    let mut parameters = Vec::new();
+    loop {
+        let Some(byte) = read_sequence_byte(input)? else {
+            return Ok((0, parameters));
+        };
+        if (0x40..=0x7e).contains(&byte) {
+            return Ok((byte, parameters));
+        }
+        parameters.push(byte);
+    }
+}
+
+fn insert_byte(byte: u8, line: &mut Vec<u8>, cursor: &mut usize, insert: bool) {
+    if insert || *cursor >= line.len() {
+        line.insert(*cursor, byte);
+    } else {
+        line[*cursor] = byte;
+    }
+    *cursor += 1;
+}
+
+fn word_left(line: &[u8], cursor: usize) -> usize {
+    let mut cursor = cursor.saturating_sub(1);
+    while cursor > 0 && line[cursor].is_ascii_whitespace() {
+        cursor -= 1;
+    }
+    while cursor > 0 && !line[cursor - 1].is_ascii_whitespace() {
+        cursor -= 1;
+    }
+    cursor
+}
+
+fn word_right(line: &[u8], cursor: usize) -> usize {
+    let mut cursor = cursor;
+    while cursor < line.len() && !line[cursor].is_ascii_whitespace() {
+        cursor += 1;
+    }
+    while cursor < line.len() && line[cursor].is_ascii_whitespace() {
+        cursor += 1;
+    }
+    cursor
+}
+
+#[derive(Clone)]
+struct Completion {
+    start: usize,
+    candidates: Vec<Candidate>,
+    index: usize,
+}
+
+fn complete(session: &Session, line: &mut Vec<u8>, history: &mut History) -> io::Result<()> {
+    if let Some(completion) = &mut history.completion {
+        completion.index = (completion.index + 1) % completion.candidates.len();
+        replace_completion(line, completion);
+        return redraw(session, line);
+    }
     let start = line
         .iter()
         .rposition(|byte| byte.is_ascii_whitespace())
@@ -160,21 +313,27 @@ fn complete(session: &Session, line: &mut Vec<u8>) -> io::Result<()> {
     candidates.extend(file_candidates(session, token));
     candidates.sort_by_key(|candidate| fold(&candidate.name));
     candidates.dedup_by(|a, b| fold(&a.name) == fold(&b.name));
-    let Some(first) = candidates.first() else {
+    if candidates.is_empty() {
         return Ok(());
+    }
+    let completion = Completion {
+        start,
+        candidates,
+        index: 0,
     };
-    let common = common_prefix(&candidates);
-    if common.len() < token.len() {
-        return Ok(());
-    }
-    line.truncate(start);
-    line.extend_from_slice(&common);
-    if candidates.len() == 1 && common.len() == first.name.len() {
-        line.extend_from_slice(&first.suffix);
-    }
+    replace_completion(line, &completion);
+    history.completion = Some(completion);
     redraw(session, line)
 }
 
+fn replace_completion(line: &mut Vec<u8>, completion: &Completion) {
+    let candidate = &completion.candidates[completion.index];
+    line.truncate(completion.start);
+    line.extend_from_slice(&candidate.name);
+    line.extend_from_slice(&candidate.suffix);
+}
+
+#[derive(Clone)]
 struct Candidate {
     name: Vec<u8>,
     suffix: Vec<u8>,
@@ -209,8 +368,7 @@ fn file_candidate(prefix: &str, entry: &DirectoryEntry, quoted: bool) -> Candida
     let directory = entry.file_type.is_dir()
         || entry.file_type.is_symlink()
             && std::fs::metadata(&entry.path).is_ok_and(|metadata| metadata.is_dir());
-    let separator = if directory { b'\\' } else { b' ' };
-    let mut suffix = vec![separator];
+    let mut suffix = if directory { Vec::new() } else { vec![b' '] };
     if needs_quotes {
         suffix.insert(0, b'"');
     }
@@ -219,18 +377,6 @@ fn file_candidate(prefix: &str, entry: &DirectoryEntry, quoted: bool) -> Candida
 
 fn starts_ascii_case_insensitive(candidate: &[u8], prefix: &[u8]) -> bool {
     candidate.len() >= prefix.len() && candidate[..prefix.len()].eq_ignore_ascii_case(prefix)
-}
-
-fn common_prefix(candidates: &[Candidate]) -> Vec<u8> {
-    let first = &candidates[0].name;
-    let mut length = first.len();
-    for candidate in &candidates[1..] {
-        length = length.min(candidate.name.len());
-        while !first[..length].eq_ignore_ascii_case(&candidate.name[..length]) {
-            length -= 1;
-        }
-    }
-    first[..length].to_vec()
 }
 
 fn recall_previous(session: &Session, history: &mut History, line: &mut Vec<u8>) -> io::Result<()> {
@@ -283,62 +429,202 @@ fn recall_edge(
     redraw(session, line)
 }
 
+fn select_history(
+    session: &Session,
+    history: &mut History,
+    line: &mut Vec<u8>,
+    cursor: &mut usize,
+) -> io::Result<()> {
+    if history.lines.is_empty() {
+        return Ok(());
+    }
+    history.draft = line.clone();
+    let selected = history.lines.len() - 1;
+    history.index = Some(selected);
+    *line = history.lines[selected].clone();
+    *cursor = line.len();
+    history.history_menu = true;
+    history.history_menu_rows = history.lines.len();
+    render_history_menu(session, history)?;
+    Ok(())
+}
+
+fn render_history_menu(session: &Session, history: &History) -> io::Result<()> {
+    if history.history_menu_rows != 0 {
+        session.print(format!("\x1b[{}A\r\x1b[J", history.history_menu_rows + 1).as_bytes())?;
+    }
+    session.print(b"\r\n")?;
+    for (index, entry) in history.lines.iter().enumerate() {
+        let marker = if history.index == Some(index) {
+            " \u{25b8}"
+        } else {
+            "  "
+        };
+        session.print(format!("{marker}{index:>2}: ").as_bytes())?;
+        session.print(entry)?;
+        session.print(b"\r\n")?;
+    }
+    Ok(())
+}
+
+fn clear_history_menu(session: &Session, history: &History, selected: &[u8]) -> io::Result<()> {
+    if history.history_menu_rows == 0 {
+        return Ok(());
+    }
+    session.print(format!("\x1b[{}A\r\x1b[J", history.history_menu_rows + 1).as_bytes())?;
+    redraw(session, selected)
+}
+
+fn copy_template(
+    session: &Session,
+    input: &mut impl Read,
+    history: &History,
+    line: &mut Vec<u8>,
+    cursor: &mut usize,
+) -> io::Result<()> {
+    let Some(template) = history.lines.last() else {
+        return Ok(());
+    };
+    session.print(b"\r\nEnter char to copy up to: ")?;
+    let Some(character) = read_sequence_byte(input)? else {
+        return Ok(());
+    };
+    let start = (*cursor).min(template.len());
+    let end = template[start..]
+        .iter()
+        .position(|&byte| byte == character)
+        .map_or(template.len(), |offset| start + offset);
+    line.splice(*cursor..*cursor, template[start..end].iter().copied());
+    *cursor += end - start;
+    Ok(())
+}
+
+fn copy_one_template(lines: &[Vec<u8>], line: &mut Vec<u8>, cursor: &mut usize, insert: bool) {
+    let Some(template) = lines.last() else {
+        return;
+    };
+    if let Some(&byte) = template.get(*cursor) {
+        insert_byte(byte, line, cursor, insert);
+    }
+}
+
+fn copy_template_remainder(history: &History, line: &mut Vec<u8>, cursor: &mut usize) {
+    let Some(template) = history.lines.last() else {
+        return;
+    };
+    let start = (*cursor).min(template.len());
+    line.truncate(*cursor);
+    line.extend_from_slice(&template[start..]);
+    *cursor = line.len();
+}
+
+fn copy_whole_template(history: &History, line: &mut Vec<u8>, cursor: &mut usize) {
+    let Some(template) = history.lines.last() else {
+        return;
+    };
+    line.clone_from(template);
+    *cursor = line.len();
+}
+
+fn delete_template_to(
+    session: &Session,
+    input: &mut impl Read,
+    line: &mut Vec<u8>,
+    cursor: &mut usize,
+) -> io::Result<()> {
+    session.print(b"\r\nEnter char to delete up to: ")?;
+    let Some(character) = read_sequence_byte(input)? else {
+        return Ok(());
+    };
+    let Some(length) = line[*cursor..].iter().position(|&byte| byte == character) else {
+        return Ok(());
+    };
+    line.drain(*cursor..*cursor + length);
+    Ok(())
+}
+
+fn search_history(
+    session: &Session,
+    history: &mut History,
+    line: &mut Vec<u8>,
+    cursor: &mut usize,
+) -> io::Result<()> {
+    if history.index.is_none() {
+        history.draft = line.clone();
+    }
+    let prefix = history.draft.clone();
+    let start = history.index.unwrap_or(history.lines.len());
+    if let Some(index) = (0..start)
+        .rev()
+        .find(|&index| history.lines[index].starts_with(&prefix))
+    {
+        history.index = Some(index);
+        *line = history.lines[index].clone();
+        *cursor = line.len();
+        redraw_at(session, line, *cursor)?;
+    }
+    Ok(())
+}
+
+fn select_history_number(
+    session: &Session,
+    input: &mut impl Read,
+    history: &mut History,
+    line: &mut Vec<u8>,
+    cursor: &mut usize,
+) -> io::Result<()> {
+    session.print(b"\r\nEnter history number: ")?;
+    let mut number = Vec::new();
+    loop {
+        match read_sequence_byte(input)? {
+            Some(b'\r') | Some(b'\n') => break,
+            Some(byte @ b'0'..=b'9') => {
+                number.push(byte);
+                session.print(&[byte])?;
+            }
+            None => return Ok(()),
+            _ => {}
+        }
+    }
+    let Some(index) = std::str::from_utf8(&number)
+        .ok()
+        .and_then(|text| text.parse::<usize>().ok())
+    else {
+        return Ok(());
+    };
+    if let Some(entry) = history.lines.get(index) {
+        history.index = Some(index);
+        *line = entry.clone();
+        *cursor = line.len();
+    }
+    Ok(())
+}
+
+fn clear_history(session: &Session, history: &mut History) -> io::Result<()> {
+    history.lines.clear();
+    history.index = None;
+    history.draft.clear();
+    session.clear_doskey_history();
+    session.print(b"\r\nHistory cleared.\r\n")?;
+    Ok(())
+}
+
 fn redraw(session: &Session, line: &[u8]) -> io::Result<()> {
     let mut displayed = b"\r\x1b[2K".to_vec();
-    displayed.extend_from_slice(&prompt::render(session));
+    if session.echo {
+        displayed.extend_from_slice(&prompt::render(session));
+    }
     displayed.extend_from_slice(line);
     session.print(&displayed)
 }
 
-fn encode_history(lines: &[Vec<u8>]) -> Vec<u8> {
-    let mut output = HISTORY_FORMAT.to_vec();
-    output.extend_from_slice(&(lines.len() as u64).to_le_bytes());
-    for line in lines {
-        output.extend_from_slice(&(line.len() as u64).to_le_bytes());
-        output.extend_from_slice(line);
+fn redraw_at(session: &Session, line: &[u8], cursor: usize) -> io::Result<()> {
+    redraw(session, line)?;
+    let remaining = line.len().saturating_sub(cursor);
+    if remaining > 0 {
+        session.print(format!("\x1b[{remaining}D").as_bytes())?;
     }
-
-    output
-}
-
-pub(crate) fn empty_history_payload() -> Vec<u8> {
-    encode_history(&[])
-}
-
-fn decode_history(mut payload: &[u8]) -> Result<Vec<Vec<u8>>, String> {
-    if !payload.starts_with(HISTORY_FORMAT) {
-        return Err("DOSKEY history has an unknown format".into());
-    }
-    payload = &payload[HISTORY_FORMAT.len()..];
-    let count = take_u64(&mut payload)
-        .ok_or_else(|| "DOSKEY history is truncated".to_owned())?
-        .try_into()
-        .map_err(|_| "DOSKEY history entry count is invalid".to_owned())?;
-    if count > MAX_HISTORY_LIMIT {
-        return Err("DOSKEY history contains too many entries".into());
-    }
-    let mut lines = Vec::with_capacity(count);
-    for _ in 0..count {
-        let length: usize = take_u64(&mut payload)
-            .ok_or_else(|| "DOSKEY history is truncated".to_owned())?
-            .try_into()
-            .map_err(|_| "DOSKEY history entry length is invalid".to_owned())?;
-        if length > payload.len() {
-            return Err("DOSKEY history is truncated".into());
-        }
-        lines.push(payload[..length].to_vec());
-        payload = &payload[length..];
-    }
-    if !payload.is_empty() {
-        return Err("DOSKEY history has trailing data".into());
-    }
-    Ok(lines)
-}
-
-fn take_u64(payload: &mut &[u8]) -> Option<u64> {
-    let bytes: [u8; 8] = payload.get(..8)?.try_into().ok()?;
-    *payload = &payload[8..];
-    Some(u64::from_le_bytes(bytes))
+    Ok(())
 }
 
 fn trim_history(lines: &mut Vec<Vec<u8>>, limit: usize) {
@@ -347,21 +633,3 @@ fn trim_history(lines: &mut Vec<Vec<u8>>, limit: usize) {
     }
 }
 
-pub(crate) fn resize_history_payload(
-    payload: Option<&[u8]>,
-    limit: usize,
-) -> Result<Vec<u8>, String> {
-    let mut lines = match payload {
-        Some(payload) => decode_history(payload)?,
-        None => Vec::new(),
-    };
-    trim_history(&mut lines, limit);
-    Ok(encode_history(&lines))
-}
-
-fn warn_history(error: impl std::fmt::Display) {
-    let _ = writeln!(
-        io::stderr(),
-        "DOSKEY history is unavailable; using in-memory history only: {error}"
-    );
-}

@@ -35,10 +35,22 @@ Windows compatibility mode.
 - Emoji mode shortens the branch ornaments used by that earlier implementation:
   - normal Unicode: `└─` and `├─`, with `│ ` indentation;
   - combined with `/A`: `` `- `` and `+-`, with `: ` indentation.
+- The exact C# layout is retained: files are emitted before directories, file
+  rows continue the `│`/`:` branch column, an icon immediately follows a
+  directory branch (`├─📁`, `└─📁`), and a C#-style separator line follows a
+  non-empty file group.
+- File indentation follows the C# reference exactly. `fileIndentMiddle` is
+  used at root level, when the directory has child directories, or when the
+  current prefix is not a last-child prefix. `fileIndentLast` is used only
+  for a last-child directory with no child-directory continuation. This can
+  intentionally produce multiple ancestry columns such as `│ │ 📄`; each
+  column represents a real ancestor or following child-directory branch.
 - The root and descendant names retain their original virtual-path/display
   spelling.
 - Directories are sorted case-insensitively. Reparse/symlink directories are
   listed but are not traversed.
+- A symlink to a directory is reported as a directory entry and never traversed;
+  a dangling or file symlink is classified as a symlink/file entry.
 - `/A /E` uses ASCII branch lines plus emoji labels; it is not “emoji off”.
 
 ## Path and output behavior
@@ -60,7 +72,9 @@ Windows compatibility mode.
   its semantics are specified and tested.
 
 **Acceptance:** Tests cover normal box-drawing, `/A`, `/F`, `/E` and `/A /E`
-output, quoted/drive-relative paths, emoji UTF-8 bytes, deterministic
+output, quoted/drive-relative paths, directory symlink placement,
+emoji UTF-8 bytes, deterministic
 case-insensitive ordering, file/icon inclusion, hidden-entry policy,
 symlink-directory non-recursion, redirection, missing paths and unchanged
 standard output when `/E` is absent.
+P

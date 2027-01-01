@@ -2,8 +2,10 @@
 //! Only 64-bit little-endian ELF, the format of the Linux build, is understood.
 
 use crate::module_interface::{
-    CMD_EXECUTE_SYMBOL, CMD_MARKER, CMD_MARKER_SYMBOL, HELP_EXECUTE_SYMBOL, HELP_MARKER,
-    HELP_MARKER_SYMBOL, TREE_EXECUTE_SYMBOL, TREE_MARKER, TREE_MARKER_SYMBOL,
+    CMD_EXECUTE_SYMBOL, CMD_MARKER, CMD_MARKER_SYMBOL, DOSKEY_EXECUTE_SYMBOL, DOSKEY_MARKER,
+    DOSKEY_MARKER_SYMBOL, HELP_EXECUTE_SYMBOL, HELP_MARKER, HELP_MARKER_SYMBOL,
+    TREE_EXECUTE_SYMBOL, TREE_MARKER, TREE_MARKER_SYMBOL, XCOPY_EXECUTE_SYMBOL, XCOPY_MARKER,
+    XCOPY_MARKER_SYMBOL,
 };
 
 const IDENTIFICATION: &[u8] = b"\x7fELF\x02\x01";
@@ -28,6 +30,26 @@ pub fn is_help(file: &[u8]) -> bool {
 
 pub fn is_tree(file: &[u8]) -> bool {
     recognize(file, TREE_MARKER_SYMBOL, TREE_EXECUTE_SYMBOL, &TREE_MARKER).unwrap_or(false)
+}
+
+pub fn is_doskey(file: &[u8]) -> bool {
+    recognize(
+        file,
+        DOSKEY_MARKER_SYMBOL,
+        DOSKEY_EXECUTE_SYMBOL,
+        &DOSKEY_MARKER,
+    )
+    .unwrap_or(false)
+}
+
+pub fn is_xcopy(file: &[u8]) -> bool {
+    recognize(
+        file,
+        XCOPY_MARKER_SYMBOL,
+        XCOPY_EXECUTE_SYMBOL,
+        &XCOPY_MARKER,
+    )
+    .unwrap_or(false)
 }
 
 /// `None` means that the file is not a well-formed ELF module.

@@ -1,5 +1,6 @@
 //! Runtime command help shared by `COMMAND /?` and `HELP COMMAND`.
 
+use super::programs;
 use super::session::Session;
 use crate::text::fold;
 use std::io;
@@ -10,7 +11,6 @@ pub(crate) const COMMAND_NAMES: &[&[u8]] = &[
     b"CHDIR",
     b"COPY",
     b"DEL",
-    b"DOSKEY",
     b"DIR",
     b"ECHO",
     b"ENDLOCAL",
@@ -41,7 +41,6 @@ COPY       Copy one regular file\n\
 CD CHDIR   Change the current directory\n\
 DEL ERASE  Delete one regular file\n\
 DIR        List bare directory entries with /B\n\
-DOSKEY     Display or manage command-line history\n\
 ECHO       Display text or control batch command echo\n\
 ENDLOCAL   End localization of environment changes\n\
 EXIT       End the interpreter or current batch file\n\
@@ -86,7 +85,6 @@ pub fn show(session: &mut Session, command: &[u8]) -> io::Result<()> {
         b"TYPE" => return session.print(super::type_::HELP_TEXT),
         b"DIR" => return session.print(super::dir::HELP_TEXT),
         b"DEL" | b"ERASE" => return session.print(super::del::HELP_TEXT),
-        b"DOSKEY" => return session.print(super::doskey::HELP_TEXT),
         b"MOVE" => return session.print(super::move_::HELP_TEXT),
         b"COPY" => return session.print(super::copy::HELP_TEXT),
         b"REN" | b"RENAME" => return session.print(super::ren::HELP_TEXT),
@@ -94,6 +92,63 @@ pub fn show(session: &mut Session, command: &[u8]) -> io::Result<()> {
         b"RD" | b"RMDIR" => return session.print(super::rd::HELP_TEXT),
         b"MKLINK" => return session.print(super::mklink::HELP_TEXT),
         b"SETLOCAL" | b"ENDLOCAL" => return session.print(super::setlocal::HELP_TEXT),
+        b"DOSKEY" => {
+            #[cfg(unix)]
+            {
+                let file = match programs::find(session, b"doskey.exe") {
+                    Ok(file) | Err(programs::Missing::NotExecutable(file)) => file,
+                    Err(_) => {
+                        session.fail("No help is available for this command.");
+                        return Ok(());
+                    }
+                };
+                match crate::module_loader::load_doskey_and_run(
+                    file.as_path(),
+                    session,
+                    &[b"/?".to_vec()],
+                ) {
+                    Ok(0) => return Ok(()),
+                    Ok(_) => return Ok(()),
+                    Err(error) => {
+                        session.fail(&error.to_string());
+                        return Ok(());
+                    }
+                }
+            }
+            #[cfg(not(unix))]
+            {
+                session.fail("DOSKEY help requires command modules on this platform.");
+                return Ok(());
+            }
+        }
+        b"XCOPY" => {
+            #[cfg(unix)]
+            {
+                let file = match programs::find(session, b"xcopy.exe") {
+                    Ok(file) | Err(programs::Missing::NotExecutable(file)) => file,
+                    Err(_) => {
+                        session.fail("No help is available for this command.");
+                        return Ok(());
+                    }
+                };
+                match crate::module_loader::load_xcopy_and_run(
+                    file.as_path(),
+                    session,
+                    &[b"/?".to_vec()],
+                ) {
+                    Ok(_) => return Ok(()),
+                    Err(error) => {
+                        session.fail(&error.to_string());
+                        return Ok(());
+                    }
+                }
+            }
+            #[cfg(not(unix))]
+            {
+                session.fail("XCOPY help requires command modules on this platform.");
+                return Ok(());
+            }
+        }
         _ => {}
     }
     session.fail("No help is available for this command.");

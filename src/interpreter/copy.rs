@@ -334,7 +334,7 @@ fn regular_source(session: &mut Session, source: &str) -> Option<std::path::Path
     Some(source)
 }
 
-pub(super) fn copy_one(
+pub(crate) fn copy_one(
     session: &mut Session,
     source: &std::path::Path,
     target: &std::path::Path,

@@ -45,7 +45,8 @@ and labels unsupported syntax.
 - Operator ownership for malformed and nested unparenthesised bodies beyond the
   initial supported plain command form.
 - Exact malformed-syntax and `IF /?` stream/error-level behavior.
-- `EXIST` wildcards and device/path rules beyond ordinary mapped paths.
+- `EXIST` accepts one `*`/`?` filename pattern and is true when any visible
+  entry matches. Device/path rules beyond mapped paths remain open.
 - Numeric overflow and overflow fallback behavior.
 - Extension enable/disable integration; the current extension version is fixed.
 - Reference-backed tests for every implemented condition and profile difference.

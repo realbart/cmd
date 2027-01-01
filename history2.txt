@@ -1,4 +1,1 @@
-doskey /history > history.txt
-sh -c "grep -q '^echo LEGACY_MARKER$' history.txt || echo CLEARED"
-exit
 doskey /history > history2.txt

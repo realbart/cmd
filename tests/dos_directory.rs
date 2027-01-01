@@ -39,7 +39,9 @@ impl Product {
 }
 
 fn built_cmd() -> Vec<u8> {
-    let path = Path::new(env!("CARGO_BIN_EXE_bat")).with_file_name("dos").join("cmd.exe");
+    let path = Path::new(env!("CARGO_BIN_EXE_bat"))
+        .with_file_name("dos")
+        .join("cmd.exe");
     fs::read(path).expect("the build provides dos/cmd.exe")
 }
 
@@ -68,7 +70,11 @@ fn without_cmd_nothing_is_interpreted() {
     assert_ne!(output.status, 0);
     assert!(output.stdout.is_empty());
     assert!(output.stderr.contains("cmd.exe"), "{}", output.stderr);
-    assert!(output.stderr.contains(product.0.to_str().unwrap()), "{}", output.stderr);
+    assert!(
+        output.stderr.contains(product.0.to_str().unwrap()),
+        "{}",
+        output.stderr
+    );
 
     assert_eq!(run(&bat, &["--help"]).status, 0);
 }
@@ -91,8 +97,11 @@ fn only_an_intact_and_protected_cmd_counts() {
 fn marker_outside_its_elf_section_does_not_identify_cmd() {
     let product = Product::new("marker-outside-section");
     let mut cmd = built_cmd();
-    let marker = b"BAT cmd module\0\x01";
-    let marker_offset = cmd.windows(marker.len()).position(|bytes| bytes == marker).unwrap();
+    let marker = b"BAT cmd module\0\x04";
+    let marker_offset = cmd
+        .windows(marker.len())
+        .position(|bytes| bytes == marker)
+        .unwrap();
     let read_u16 = |at: usize| u16::from_le_bytes(cmd[at..at + 2].try_into().unwrap()) as usize;
     let read_u64 = |at: usize| u64::from_le_bytes(cmd[at..at + 8].try_into().unwrap()) as usize;
     let table = read_u64(0x28);
@@ -146,7 +155,10 @@ fn a_dos_directory_with_a_native_path_separator_can_start_a_session() {
     let mount = format!("w={}", dos.display());
 
     let mut command = Command::new(product.0.join("bat"));
-    command.args(["-m", &mount]).env("PATH", "/usr/bin").env_remove("PROMPT");
+    command
+        .args(["-m", &mount])
+        .env("PATH", "/usr/bin")
+        .env_remove("PROMPT");
     let input = b"echo %PATH%\nA:\\usr\\bin\\printenv PATH\n";
     let output = run_piped(command, input.to_vec());
     assert_eq!(output.status, 0, "{}", output.stderr);
@@ -155,7 +167,10 @@ fn a_dos_directory_with_a_native_path_separator_can_start_a_session() {
 
     for (inherited, expected) in [(None, "W:\\\n"), (Some(""), "W:\\;.\n")] {
         let mut command = Command::new(product.0.join("bat"));
-        command.args(["-m", &mount]).env_remove("PATH").env_remove("PROMPT");
+        command
+            .args(["-m", &mount])
+            .env_remove("PATH")
+            .env_remove("PROMPT");
         if let Some(inherited) = inherited {
             command.env("PATH", inherited);
         }
@@ -171,14 +186,23 @@ fn a_dos_directory_with_a_native_path_separator_can_start_a_session() {
     let output = run_piped(command, input.to_vec());
     assert_eq!(output.status, 0, "{}", output.stderr);
     assert_eq!(output.stdout, b"A:\\usr\\bin\n/usr/bin\n");
-    assert!(output.stderr.contains("1 PATH entries cannot be represented"), "{}", output.stderr);
+    assert!(
+        output
+            .stderr
+            .contains("1 PATH entries cannot be represented"),
+        "{}",
+        output.stderr
+    );
 
     let alias = Product::new("colon-alias").0.join("dos-link");
     symlink(&dos, &alias).unwrap();
     let inherited = format!("/usr/bin:{}", alias.display());
     let shown_alias = format!("A:{}", alias.display().to_string().replace('/', "\\"));
     let mut command = Command::new(product.0.join("bat"));
-    command.args(["-m", &mount]).env("PATH", &inherited).env_remove("PROMPT");
+    command
+        .args(["-m", &mount])
+        .env("PATH", &inherited)
+        .env_remove("PROMPT");
     let output = run_piped(command, input.to_vec());
     assert_eq!(output.status, 0, "{}", output.stderr);
     assert_eq!(
@@ -198,7 +222,13 @@ fn a_dos_directory_with_a_native_path_separator_can_start_a_session() {
         String::from_utf8(output.stdout).unwrap(),
         format!("A:\\usr\\bin\n{inherited}\n")
     );
-    assert!(output.stderr.contains("1 PATH entries cannot be represented"), "{}", output.stderr);
+    assert!(
+        output
+            .stderr
+            .contains("1 PATH entries cannot be represented"),
+        "{}",
+        output.stderr
+    );
 }
 
 #[test]
@@ -208,30 +238,53 @@ fn unrepresentable_native_dos_path_is_warned_and_not_split() {
     let dos = product.0.join("dos");
     let mount = format!("w={}", dos.display());
     let mut command = Command::new(product.0.join("bat"));
-    command.args(["-m", &mount]).env("PATH", "/usr/bin").env_remove("PROMPT");
+    command
+        .args(["-m", &mount])
+        .env("PATH", "/usr/bin")
+        .env_remove("PROMPT");
     let output = run_piped(command, b"A:\\usr\\bin\\printenv PATH\n".to_vec());
     assert_eq!(output.status, 0, "{}", output.stderr);
     assert_eq!(output.stdout, b"/usr/bin\n");
     assert!(output.stderr.contains("native PATH"), "{}", output.stderr);
-    assert!(!output.stderr.contains(dos.to_str().unwrap()), "{}", output.stderr);
+    assert!(
+        !output.stderr.contains(dos.to_str().unwrap()),
+        "{}",
+        output.stderr
+    );
 
     for option in ["-c", "-k"] {
         let mut command = Command::new(product.0.join("bat"));
-        command.args(["-m", &mount, option, "/usr/bin/printenv PATH"]).env("PATH", "/usr/bin");
+        command
+            .args(["-m", &mount, option, "/usr/bin/printenv PATH"])
+            .env("PATH", "/usr/bin");
         let output = run_piped(command, b"exit\n".to_vec());
         assert_eq!(output.status, 0, "{option}: {}", output.stderr);
         assert_eq!(output.stdout, b"/usr/bin\n", "{option}");
-        assert!(output.stderr.contains("native PATH"), "{option}: {}", output.stderr);
-        assert!(!output.stderr.contains(dos.to_str().unwrap()), "{option}: {}", output.stderr);
+        assert!(
+            output.stderr.contains("native PATH"),
+            "{option}: {}",
+            output.stderr
+        );
+        assert!(
+            !output.stderr.contains(dos.to_str().unwrap()),
+            "{option}: {}",
+            output.stderr
+        );
     }
 
     let mut command = Command::new(product.0.join("bat"));
-    command.args(["-m", &mount, "/usr/bin/printenv", "PATH"]).env("PATH", "/usr/bin");
+    command
+        .args(["-m", &mount, "/usr/bin/printenv", "PATH"])
+        .env("PATH", "/usr/bin");
     let output = run_piped(command, Vec::new());
     assert_eq!(output.status, 0, "{}", output.stderr);
     assert_eq!(output.stdout, b"/usr/bin\n");
     assert!(output.stderr.contains("native PATH"), "{}", output.stderr);
-    assert!(!output.stderr.contains(dos.to_str().unwrap()), "{}", output.stderr);
+    assert!(
+        !output.stderr.contains(dos.to_str().unwrap()),
+        "{}",
+        output.stderr
+    );
 }
 
 #[test]
@@ -260,16 +313,26 @@ fn direct_program_and_text_fallback_use_startup_dos_path() {
     let product = Product::new("direct-native-path");
     product.file("dos/cmd.exe", &built_cmd(), INSTALLED);
     symlink("/usr/bin/printenv", product.0.join("dos/dos-native")).unwrap();
-    product.file("dos/dos-script", b"printf '%s\\n' \"$PATH\" \"$USERPROFILE\"\n", 0o755);
+    product.file(
+        "dos/dos-script",
+        b"printf '%s\\n' \"$PATH\" \"$USERPROFILE\"\n",
+        0o755,
+    );
 
     let mut native = Command::new(product.0.join("bat"));
-    native.args(["dos-native", "BAT_PROBE"]).env("PATH", "/usr/bin").env("BAT_PROBE", "found");
+    native
+        .args(["dos-native", "BAT_PROBE"])
+        .env("PATH", "/usr/bin")
+        .env("BAT_PROBE", "found");
     let output = run_piped(native, Vec::new());
     assert_eq!(output.status, 0, "{}", output.stderr);
     assert_eq!(output.stdout, b"found\n");
 
     let mut script = Command::new(product.0.join("bat"));
-    script.args(["dos-script"]).env("PATH", "/usr/bin").env("HOME", "/tmp");
+    script
+        .args(["dos-script"])
+        .env("PATH", "/usr/bin")
+        .env("HOME", "/tmp");
     script.env("USERPROFILE", "inherited");
     let output = run_piped(script, Vec::new());
     assert_eq!(output.status, 0, "{}", output.stderr);
@@ -282,7 +345,9 @@ fn direct_program_and_text_fallback_use_startup_dos_path() {
     symlink(product.0.join("dos"), &alias).unwrap();
     let inherited = format!("/usr/bin:{}", alias.display());
     let mut command = Command::new(product.0.join("bat"));
-    command.args(["/usr/bin/printenv", "PATH"]).env("PATH", &inherited);
+    command
+        .args(["/usr/bin/printenv", "PATH"])
+        .env("PATH", &inherited);
     let output = run_piped(command, Vec::new());
     assert_eq!(output.status, 0, "{}", output.stderr);
     assert_eq!(output.stdout, format!("{inherited}\n").as_bytes());
@@ -297,10 +362,17 @@ fn command_forms_find_native_programs_in_dos_directory() {
 
     for (option, input, expected) in [
         ("-c", &b""[..], &b"found\n"[..]),
-        ("-k", &b"dos-native BAT_PROBE\nexit\n"[..], &b"found\nfound\n"[..]),
+        (
+            "-k",
+            &b"dos-native BAT_PROBE\nexit\n"[..],
+            &b"found\nfound\n"[..],
+        ),
     ] {
         let mut command = Command::new(product.0.join("bat"));
-        command.args([option, "dos-native BAT_PROBE"]).env("PATH", "/usr/bin").env("BAT_PROBE", "found");
+        command
+            .args([option, "dos-native BAT_PROBE"])
+            .env("PATH", "/usr/bin")
+            .env("BAT_PROBE", "found");
         let output = run_piped(command, input.to_vec());
         assert_eq!(output.status, 0, "{option}: {}", output.stderr);
         assert_eq!(output.stdout, expected, "{option}: {}", output.stderr);
@@ -311,9 +383,15 @@ fn command_forms_find_native_programs_in_dos_directory() {
     let inherited = format!("/usr/bin:{}", alias.display());
     for option in ["-c", "-k"] {
         let mut command = Command::new(product.0.join("bat"));
-        command.args([option, "/usr/bin/printenv PATH"]).env("PATH", &inherited);
+        command
+            .args([option, "/usr/bin/printenv PATH"])
+            .env("PATH", &inherited);
         let output = run_piped(command, b"exit\n".to_vec());
         assert_eq!(output.status, 0, "{option}: {}", output.stderr);
-        assert_eq!(output.stdout, format!("{inherited}\n").as_bytes(), "{option}");
+        assert_eq!(
+            output.stdout,
+            format!("{inherited}\n").as_bytes(),
+            "{option}"
+        );
     }
 }

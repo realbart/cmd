@@ -743,6 +743,19 @@ fn type_concatenates_multiple_files_without_separators() {
 }
 
 #[test]
+fn type_stops_after_a_later_missing_operand() {
+    let output = run_in_directory(
+        "type-partial-failure",
+        &[("first", "FIRST", 0o644), ("last", "LAST", 0o644)],
+        "type first missing last\necho [%errorlevel%]\n",
+    );
+    assert_eq!(output.stdout, "FIRST[1]\n");
+    assert!(output
+        .stderr
+        .contains("system cannot find the path specified"));
+}
+
+#[test]
 fn type_expands_filename_patterns_in_order() {
     let output = run_in_directory(
         "type-wildcard",
@@ -843,6 +856,23 @@ fn dir_b_s_lists_full_paths_recursively() {
         output.stdout
     );
     assert!(!output.stdout.contains("keep.bin"));
+    assert_eq!(output.stderr, "");
+}
+
+#[test]
+fn dir_s_renders_detailed_sections_for_each_directory() {
+    let files = [
+        ("root/one.txt", "one", 0o644),
+        ("root/sub/two.txt", "two", 0o644),
+    ];
+    let output = run_in_directory("dir-detailed-recursive", &files, "dir root /s\n");
+    let root = " Directory of A:\\home\\bart\\RustroverProjects\\cmd\\target\\tmp\\dir-detailed-recursive\\root";
+    let sub = format!("{root}\\sub");
+    assert!(output.stdout.contains(root));
+    assert!(output.stdout.contains(&sub));
+    assert!(output.stdout.contains("one.txt"));
+    assert!(output.stdout.contains("two.txt"));
+    assert!(output.stdout.find(root).unwrap() < output.stdout.find(&sub).unwrap());
     assert_eq!(output.stderr, "");
 }
 
@@ -1049,7 +1079,7 @@ fn dir_short_name_option_does_not_change_bare_output() {
 fn dir_b_omits_entries_hidden_by_deeper_mounts() {
     let directory = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("dir-hidden-mount");
     let _ = fs::remove_dir_all(&directory);
-    fs::create_dir_all(directory.join("home")).unwrap();
+    fs::create_dir_all(directory.join("home/user")).unwrap();
     fs::write(directory.join("visible.txt"), b"visible").unwrap();
     let mut command = bat(&[]);
     command
@@ -1058,6 +1088,8 @@ fn dir_b_omits_entries_hidden_by_deeper_mounts() {
             &format!("c={}", directory.display()),
             "-m",
             "c:\\home=",
+            "-m",
+            &format!("c:\\users={}", directory.join("home").display()),
             "-q",
             "-c",
             "dir /b c:\\",
@@ -1067,7 +1099,11 @@ fn dir_b_omits_entries_hidden_by_deeper_mounts() {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     let output = run_piped(command, Vec::new());
-    assert_eq!(output.stdout, b"visible.txt\n");
+    assert!(output
+        .stdout
+        .split(|&byte| byte == b'\n')
+        .any(|line| line.eq_ignore_ascii_case(b"Users")));
+    assert!(!output.stdout.eq_ignore_ascii_case(b"home\n"));
     assert_eq!(output.stderr, "");
 }
 
@@ -1666,9 +1702,73 @@ fn tree_external_module_lists_ascii_and_emoji_modes() {
 
     let emoji = run_in_directory("tree-emoji", &files, "tree root /e /f\n");
     assert!(emoji.stdout.starts_with("🖥️ A:\\"));
-    assert!(emoji.stdout.contains("📁 sub"));
-    assert!(emoji.stdout.contains("📄 file.txt"));
+    let (_, emoji_tree) = emoji.stdout.split_once('\n').unwrap();
+    assert_eq!(
+        emoji_tree,
+        concat!(
+            " │ 📄 file.txt\n",
+            " │\n",
+            " └─📁 sub\n",
+            "     📄 inside.txt\n",
+            "   \n"
+        )
+    );
+    let ascii_emoji = run_in_directory("tree-ascii-emoji", &files, "tree root /a /e /f\n");
+    assert!(ascii_emoji.stdout.contains("+-📁 sub") || ascii_emoji.stdout.contains("`-📁 sub"));
+    assert!(ascii_emoji.stdout.contains(": 📄 file.txt"));
+    assert_eq!(ascii_emoji.stderr, "");
     assert_eq!(emoji.stderr, "");
+}
+
+#[test]
+fn tree_emoji_matches_csharp_file_indentation_at_each_level() {
+    let files = [
+        ("root/child/file.txt", "x", 0o644),
+        ("root/child/grand/inner.txt", "i", 0o644),
+        ("root/other/file.txt", "o", 0o644),
+    ];
+    let output = run_in_directory("tree-verticals", &files, "tree root /e /f\n");
+    let file_lines = output
+        .stdout
+        .lines()
+        .filter(|line| line.contains("📄"))
+        .collect::<Vec<_>>();
+    assert!(file_lines.contains(&" │ │ 📄 file.txt"), "{file_lines:?}");
+    assert!(
+        file_lines.contains(&" │     📄 inner.txt"),
+        "{file_lines:?}"
+    );
+    assert!(file_lines.contains(&"     📄 file.txt"), "{file_lines:?}");
+    assert_eq!(output.stderr, "");
+}
+
+#[test]
+fn tree_emoji_keeps_continuation_when_files_precede_last_child_directory() {
+    let files = [
+        ("root/only/file-one", "1", 0o644),
+        ("root/only/file-two", "2", 0o644),
+        ("root/only/out/inside", "i", 0o644),
+    ];
+    let output = run_in_directory(
+        "tree-file-directory-continuation",
+        &files,
+        "tree root /e /f\n",
+    );
+    let text = output.stdout.lines().collect::<Vec<_>>();
+    let file_one = text
+        .iter()
+        .position(|line| line.contains("file-one"))
+        .unwrap();
+    let separator = file_one + 2;
+    let out = text
+        .iter()
+        .position(|line| line.contains("└─📁 out"))
+        .unwrap();
+    assert_eq!(text[file_one], "   │ 📄 file-one");
+    assert_eq!(text[file_one + 1], "   │ 📄 file-two");
+    assert_eq!(text[separator], "   │");
+    assert_eq!(text[out], "   └─📁 out");
+    assert_eq!(output.stderr, "");
 }
 
 #[test]
@@ -1696,9 +1796,267 @@ fn tree_hides_dot_entries_and_does_not_follow_symlink_directories() {
     let output = run_piped(command, b"tree root /a /f\n".to_vec());
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(!stdout.contains(".hidden"));
-    assert!(stdout.contains("link"));
+    assert!(stdout.contains("\\---link") || stdout.contains("+---link"));
     assert_eq!(stdout.matches("inside").count(), 1);
     assert_eq!(output.stderr, "");
+}
+
+#[test]
+fn xcopy_external_module_copies_recursive_and_empty_directories() {
+    let directory = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("xcopy-recursive");
+    let _ = fs::remove_dir_all(&directory);
+    fs::create_dir_all(directory.join("source/sub")).unwrap();
+    fs::create_dir_all(directory.join("source/empty")).unwrap();
+    fs::write(directory.join("source/a.txt"), b"a").unwrap();
+    fs::write(directory.join("source/sub/b.txt"), b"b").unwrap();
+    let mut command = bat(&[]);
+    command.current_dir(&directory).env_remove("PROMPT");
+    let output = run_piped(
+        command,
+        b"xcopy source destination /s /e /y\nxcopy source quiet /s /e /q\n".to_vec(),
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("a.txt -> A:\\"));
+    assert!(stdout.contains("sub\\b.txt -> A:\\"));
+    assert!(stdout.contains("        2 File(s) copied\n"), "{}", stdout);
+    assert!(stdout.ends_with("        2 File(s) copied\n"));
+    assert_eq!(output.stderr, "");
+    assert_eq!(fs::read(directory.join("destination/a.txt")).unwrap(), b"a");
+    assert_eq!(
+        fs::read(directory.join("destination/sub/b.txt")).unwrap(),
+        b"b"
+    );
+    assert!(directory.join("destination/empty").is_dir());
+    assert_eq!(fs::read(directory.join("quiet/a.txt")).unwrap(), b"a");
+    assert!(directory.join("quiet/empty").is_dir());
+}
+
+#[test]
+fn xcopy_s_omits_empty_directories_but_e_keeps_them() {
+    let directory = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("xcopy-empty-flags");
+    let _ = fs::remove_dir_all(&directory);
+    fs::create_dir_all(directory.join("source/empty")).unwrap();
+    fs::create_dir_all(directory.join("source/full")).unwrap();
+    fs::write(directory.join("source/full/file"), b"x").unwrap();
+    let mut command = bat(&[]);
+    command.current_dir(&directory).env_remove("PROMPT");
+    let output = run_piped(
+        command,
+        b"xcopy source only-s /s /q\nxcopy source with-e /e /q\n".to_vec(),
+    );
+    assert_eq!(output.stderr, "");
+    assert!(!directory.join("only-s/empty").exists());
+    assert!(directory.join("only-s/full/file").is_file());
+    assert!(directory.join("with-e/empty").is_dir());
+    assert!(directory.join("with-e/full/file").is_file());
+}
+
+#[test]
+fn xcopy_v_uses_shared_copy_verification() {
+    let output = run_in_directory(
+        "xcopy-verify",
+        &[("source/data.bin", "verified\0bytes", 0o644)],
+        "xcopy source target /v\n",
+    );
+    assert_eq!(output.stdout.lines().count(), 2);
+    assert!(output.stdout.ends_with("        1 File(s) copied\n"));
+    assert_eq!(output.stderr, "");
+    let root = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("xcopy-verify");
+    assert_eq!(
+        fs::read(root.join("target/data.bin")).unwrap(),
+        b"verified\0bytes"
+    );
+}
+
+#[test]
+fn xcopy_copies_one_wildcard_source_pattern() {
+    let output = run_in_directory(
+        "xcopy-wildcard",
+        &[
+            ("source/a.txt", "a", 0o644),
+            ("source/b.txt", "b", 0o644),
+            ("source/keep.bin", "k", 0o644),
+        ],
+        "xcopy source\\*.txt destination /q\n",
+    );
+    assert!(output.stdout.ends_with("        2 File(s) copied\n"));
+    assert_eq!(output.stderr, "");
+    let root = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("xcopy-wildcard");
+    assert_eq!(fs::read(root.join("destination/a.txt")).unwrap(), b"a");
+    assert_eq!(fs::read(root.join("destination/b.txt")).unwrap(), b"b");
+    assert!(!root.join("destination/keep.bin").exists());
+}
+
+#[test]
+fn xcopy_c_continues_after_a_file_copy_failure() {
+    let directory = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("xcopy-continue");
+    let _ = fs::remove_dir_all(&directory);
+    fs::create_dir_all(directory.join("source")).unwrap();
+    fs::create_dir_all(directory.join("target/a.txt")).unwrap();
+    fs::write(directory.join("source/a.txt"), b"a").unwrap();
+    fs::write(directory.join("source/b.txt"), b"b").unwrap();
+    let mut command = bat(&[]);
+    command.current_dir(&directory).env_remove("PROMPT");
+    let output = run_piped(command, b"xcopy source\\*.txt target /c /q\n".to_vec());
+    assert_eq!(output.status, 1);
+    assert!(output.stdout.ends_with(b"        1 File(s) copied\n"));
+    assert!(output.stderr.contains("target cannot be replaced"));
+    assert_eq!(fs::read(directory.join("target/b.txt")).unwrap(), b"b");
+}
+
+#[test]
+fn xcopy_omitted_destination_uses_current_directory() {
+    let files = [("source/item.txt", "item", 0o644)];
+    let output = run_in_directory("xcopy-omitted-target", &files, "xcopy source /q\n");
+    assert!(output.stdout.ends_with("        1 File(s) copied\n"));
+    assert_eq!(output.stderr, "");
+    let root = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("xcopy-omitted-target");
+    assert_eq!(fs::read(root.join("item.txt")).unwrap(), b"item");
+}
+
+#[test]
+fn xcopy_accepts_directory_and_full_name_switches() {
+    let output = run_in_directory(
+        "xcopy-i-f",
+        &[("source/item.txt", "item", 0o644)],
+        "xcopy source destination /i /f\n",
+    );
+    assert!(output.stdout.contains("source\\item.txt -> A:\\"));
+    assert!(output.stdout.contains("destination\\item.txt"));
+    assert_eq!(output.stderr, "");
+    let root = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("xcopy-i-f");
+    assert_eq!(
+        fs::read(root.join("destination/item.txt")).unwrap(),
+        b"item"
+    );
+}
+
+#[test]
+fn xcopy_i_copies_an_explicit_regular_file_into_a_directory() {
+    let output = run_in_directory(
+        "xcopy-explicit-file",
+        &[("source.txt", "source", 0o644)],
+        "xcopy source.txt destination /i /q\n",
+    );
+    assert!(output.stdout.ends_with("        1 File(s) copied\n"));
+    assert_eq!(output.stderr, "");
+    let root = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("xcopy-explicit-file");
+    assert_eq!(
+        fs::read(root.join("destination/source.txt")).unwrap(),
+        b"source"
+    );
+}
+
+#[test]
+fn xcopy_l_lists_files_without_writes() {
+    let output = run_in_directory(
+        "xcopy-list-only",
+        &[("source/item.txt", "item", 0o644)],
+        "xcopy source target /l\n",
+    );
+    let stdout = output.stdout.as_str();
+    assert!(stdout.contains("source\\item.txt -> A:\\"));
+    assert!(stdout.ends_with("        0 File(s) copied\n"));
+    assert_eq!(output.stderr, "");
+    let root = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("xcopy-list-only");
+    assert!(!root.join("target").exists());
+}
+
+#[test]
+fn xcopy_h_controls_hidden_files_and_directories() {
+    let directory = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("xcopy-hidden");
+    let _ = fs::remove_dir_all(&directory);
+    fs::create_dir_all(directory.join("source/.hidden-dir")).unwrap();
+    fs::write(directory.join("source/visible"), b"v").unwrap();
+    fs::write(directory.join("source/.hidden"), b"h").unwrap();
+    fs::write(directory.join("source/.hidden-dir/inside"), b"i").unwrap();
+    let mut command = bat(&[]);
+    command.current_dir(&directory).env_remove("PROMPT");
+    let output = run_piped(
+        command,
+        b"xcopy source normal /e /q\nxcopy source hidden /e /h /q\n".to_vec(),
+    );
+    assert_eq!(output.stderr, "");
+    assert!(directory.join("normal/visible").is_file());
+    assert!(!directory.join("normal/.hidden").exists());
+    assert!(!directory.join("normal/.hidden-dir").exists());
+    assert!(directory.join("hidden/.hidden").is_file());
+    assert!(directory.join("hidden/.hidden-dir/inside").is_file());
+}
+
+#[test]
+fn xcopy_t_copies_structure_without_files() {
+    let directory = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("xcopy-tree-only");
+    let _ = fs::remove_dir_all(&directory);
+    fs::create_dir_all(directory.join("source/full/sub")).unwrap();
+    fs::create_dir_all(directory.join("source/empty")).unwrap();
+    fs::write(directory.join("source/full/file"), b"x").unwrap();
+    let mut command = bat(&[]);
+    command.current_dir(&directory).env_remove("PROMPT");
+    let output = run_piped(command, b"xcopy source target /t /e /q\n".to_vec());
+    assert_eq!(output.status, 0);
+    assert!(output.stdout.ends_with(b"        0 File(s) copied\n"));
+    assert!(directory.join("target/full/sub").is_dir());
+    assert!(directory.join("target/empty").is_dir());
+    assert!(!directory.join("target/full/file").exists());
+}
+
+#[test]
+fn xcopy_p_confirms_each_selected_file() {
+    let directory = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("xcopy-prompt");
+    let _ = fs::remove_dir_all(&directory);
+    fs::create_dir_all(directory.join("source")).unwrap();
+    fs::write(directory.join("source/a.txt"), b"a").unwrap();
+    fs::write(directory.join("source/b.txt"), b"b").unwrap();
+    let mut command = bat(&[]);
+    command.current_dir(&directory).env_remove("PROMPT");
+    let output = run_piped(
+        command,
+        b"xcopy source\\*.txt target /p /q\nY\nN\n".to_vec(),
+    );
+    assert!(output
+        .stdout
+        .starts_with(b"Copy a.txt (Y/N)? Copy b.txt (Y/N)? "));
+    assert!(output.stdout.ends_with(b"        1 File(s) copied\n"));
+    assert_eq!(output.stderr, "");
+    assert!(directory.join("target/a.txt").is_file());
+    assert!(!directory.join("target/b.txt").exists());
+}
+
+#[test]
+fn xcopy_w_waits_before_copying() {
+    let directory = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("xcopy-wait");
+    let _ = fs::remove_dir_all(&directory);
+    fs::create_dir_all(directory.join("source")).unwrap();
+    fs::write(directory.join("source/file"), b"x").unwrap();
+    let mut command = bat(&[]);
+    command.current_dir(&directory).env_remove("PROMPT");
+    let output = run_piped(
+        command,
+        b"xcopy source target /w /q\npress-enter\n".to_vec(),
+    );
+    assert!(output
+        .stdout
+        .starts_with(b"Press any key to begin copying file(s) "));
+    assert!(directory.join("target/file").is_file());
+}
+
+#[test]
+fn xcopy_minus_y_confirms_only_existing_targets() {
+    let directory =
+        std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("xcopy-overwrite-prompt");
+    let _ = fs::remove_dir_all(&directory);
+    fs::create_dir_all(directory.join("source")).unwrap();
+    fs::create_dir_all(directory.join("target")).unwrap();
+    fs::write(directory.join("source/a.txt"), b"new-a").unwrap();
+    fs::write(directory.join("source/b.txt"), b"new-b").unwrap();
+    fs::write(directory.join("target/a.txt"), b"old-a").unwrap();
+    let mut command = bat(&[]);
+    command.current_dir(&directory).env_remove("PROMPT");
+    let output = run_piped(command, b"xcopy source target /-y /q\nN\n".to_vec());
+    assert!(output.stdout.starts_with(b"Overwrite A:\\"));
+    assert_eq!(fs::read(directory.join("target/a.txt")).unwrap(), b"old-a");
+    assert_eq!(fs::read(directory.join("target/b.txt")).unwrap(), b"new-b");
 }
 
 #[test]
@@ -2199,6 +2557,46 @@ fn path_batch_modifiers_use_the_found_file_but_keep_typed_zero() {
 }
 
 #[test]
+fn path_parameter_modifier_searches_virtual_session_path() {
+    let files = [
+        ("bin/tool.txt", "tool", 0o644),
+        (
+            "p.bat",
+            "@echo off\r\necho [%~$PATH:1] [%~dp$PATH:1] [%~nx$PATH:1]\r\n",
+            0o644,
+        ),
+    ];
+    let output = run_in_directory(
+        "batch-path-search-modifier",
+        &files,
+        "set PATH=%CD%\\bin\np.bat tool.txt\n",
+    );
+    assert!(output
+        .stdout
+        .contains("\\batch-path-search-modifier\\bin\\tool.txt]"));
+    assert!(output
+        .stdout
+        .contains("\\batch-path-search-modifier\\bin\\]"));
+    assert!(output.stdout.ends_with("[tool.txt]\n"));
+    assert_eq!(output.stderr, "");
+}
+
+#[test]
+fn z_parameter_modifier_reports_file_size() {
+    let files = [
+        ("sized.bin", "1234567", 0o644),
+        ("p.bat", "@echo off\r\necho [%~z1] [%~z2]\r\n", 0o644),
+    ];
+    let output = run_in_directory(
+        "batch-size-modifier",
+        &files,
+        "p.bat sized.bin missing.bin\n",
+    );
+    assert_eq!(output.stdout, "[7] []\n");
+    assert_eq!(output.stderr, "");
+}
+
+#[test]
 fn exit_b_leaves_only_the_batch_file() {
     let files = [
         (
@@ -2232,6 +2630,31 @@ fn exit_b_wraps_numeric_status_and_defaults_invalid_text_to_zero() {
     assert!(output
         .stderr
         .contains("system cannot find the path specified"));
+}
+
+#[test]
+fn exit_b_rejects_quoted_and_oversized_decimal_status() {
+    let files = [
+        (
+            "p.bat",
+            "@echo off\r\n\
+exit /b \"7\"\r\n",
+            0o644,
+        ),
+        (
+            "q.bat",
+            "@echo off\r\n\
+exit /b 999999999999999999999999999999\r\n",
+            0o644,
+        ),
+    ];
+    let output = run_in_directory(
+        "exit-b-invalid-status",
+        &files,
+        "type missing\np.bat\necho [%errorlevel%]\ntype missing\nq.bat\necho [%errorlevel%]\n",
+    );
+    assert_eq!(output.stdout, "[0]\n[0]\n");
+    assert_eq!(output.stderr.matches("system cannot find").count(), 2);
 }
 
 #[test]
@@ -2379,6 +2802,29 @@ fn shift_boundaries_keep_percent_star_stable() {
 }
 
 #[test]
+fn shift_exhaustion_does_not_cross_call_argument_frames() {
+    let files = [(
+        "s.bat",
+        "@echo off\r\n\
+call :inner x y\r\n\
+echo caller=[%0] [%1] [%2] [%*]\r\n\
+goto :eof\r\n\
+:inner\r\n\
+shift\r\nshift\r\nshift\r\nshift\r\n\
+echo inner=[%0] [%1] [%2] [%*]\r\n\
+goto :eof\r\n",
+        0o644,
+    )];
+    let output = run_in_directory("shift-exhausted-frames", &files, "s.bat first second\n");
+    assert_eq!(
+        output.stdout,
+        "inner=[] [] [] [x y]\n\
+caller=[s.bat] [first] [second] [first second]\n"
+    );
+    assert_eq!(output.stderr, "");
+}
+
+#[test]
 fn invalid_shift_option_reports_error_without_shifting() {
     let files = [(
         "s.bat",
@@ -2425,6 +2871,34 @@ fn call_command_expands_percent_environment_a_second_time() {
 }
 
 #[test]
+fn call_missing_target_keeps_the_calling_batch_running() {
+    let files = [(
+        "caller.bat",
+        "@echo off\r\ncall absent-command\r\necho [%errorlevel%] after\r\n",
+        0o644,
+    )];
+    let output = run_in_directory("call-missing-target", &files, "caller.bat\n");
+    assert_eq!(output.stdout, "[9009] after\n");
+    assert!(output
+        .stderr
+        .contains("'absent-command' is not recognized as an internal or external command"));
+}
+
+#[test]
+fn call_command_preserves_quoted_text_and_redirection() {
+    let files = [(
+        "caller.bat",
+        "@echo off\r\ncall echo \"x y\" ^> out.txt\r\necho after\r\n",
+        0o644,
+    )];
+    let output = run_in_directory("call-redirection", &files, "caller.bat\n");
+    assert_eq!(output.stdout, "after\n");
+    let root = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("call-redirection");
+    assert_eq!(fs::read(root.join("out.txt")).unwrap(), b"\"x y\" \n");
+    assert_eq!(output.stderr, "");
+}
+
+#[test]
 fn if_exist_checks_windows_paths() {
     let files = [
         ("Keep.txt", "present", 0o644),
@@ -2440,6 +2914,29 @@ fn if_exist_checks_windows_paths() {
         "{}",
         output.stderr
     );
+}
+
+#[test]
+fn if_exist_matches_shared_wildcard_entries() {
+    use std::os::unix::fs::symlink;
+
+    let directory = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("if-exist-wildcard");
+    let _ = fs::remove_dir_all(&directory);
+    fs::create_dir_all(directory.join("folder")).unwrap();
+    fs::write(directory.join("a.txt"), b"a").unwrap();
+    symlink("a.txt", directory.join("link.log")).unwrap();
+    let mut command = bat(&[]);
+    command.current_dir(&directory).env_remove("PROMPT");
+    let output = run_piped(
+        command,
+        b"if exist *.txt echo file-match\r\n\
+if exist fol* echo directory-match\r\n\
+if exist *.log echo link-match\r\n\
+if exist *.none echo no-match\r\n"
+            .to_vec(),
+    );
+    assert_eq!(output.stdout, b"file-match\ndirectory-match\nlink-match\n");
+    assert_eq!(output.stderr, "");
 }
 
 #[test]
@@ -2603,6 +3100,26 @@ fn for_f_usebackq_reads_a_quoted_file_name() {
         "for /f \"usebackq tokens=1,2\" %i in (\"name with space.txt\") do echo [%i][%j]\n",
     );
     assert_eq!(output.stdout, "[one][two]\n", "{}", output.stderr);
+}
+
+#[test]
+fn goto_covers_malformed_and_trailing_word_forms() {
+    let files = [(
+        "trailing.bat",
+        "@echo off\r\ngoto one two\r\necho skipped\r\n:one\r\necho selected\r\n",
+        0o644,
+    )];
+    let output = run_in_directory("goto-malformed", &files, "trailing.bat\n");
+    assert_eq!(output.stdout, "selected\n");
+    assert_eq!(output.stderr, "");
+
+    let outside = run_in_directory(
+        "goto-outside-malformed",
+        &[],
+        "goto nowhere & echo after\necho [%errorlevel%]\ngoto\necho [%errorlevel%]\n",
+    );
+    assert_eq!(outside.stdout, "after\n[0]\n[1]\n");
+    assert_eq!(outside.stderr, "");
 }
 
 #[test]

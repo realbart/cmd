@@ -36,11 +36,16 @@ Sources: [DOS-era CALL](https://www.easydos.com/call.html),
 
 ## Still open
 
-- Missing external/batch targets, quoting, redirection and
-  exact error-level behavior.
+- Quoting and redirection are handled by the normal command parser during
+  CALL's second pass. Remaining exact error-level behavior is open.
+- A missing external/batch CALL target uses normal command lookup, reports
+  command-not-recognized, sets 9009, and the calling batch continues.
 - Nested CALL remains bounded for stack safety; the minimum accepted depth is
   150, based on the recorded Windows 11 observation.
-- Parameter modifiers such as `%~f0`.
+- Remaining parameter modifiers: short names, attributes, timestamps and size.
+- `%~z1` reports the byte length of the resolved regular file.
+- `%~$PATH:n` and compound `d/p/n/x` combinations search the session PATH and
+  expand the first matching regular entry.
 - `CALL` outside a batch, including the temporary current error message.
 - A consolidated reference fixture for `CALL command` and `CALL :label`.
 

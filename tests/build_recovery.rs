@@ -39,6 +39,8 @@ fn cached_build_restores_a_missing_command_file() {
     let module = target.join("debug/dos/cmd.exe");
     let help = target.join("debug/dos/help.exe");
     let tree = target.join("debug/dos/tree.exe");
+    let doskey = target.join("debug/dos/doskey.exe");
+    let xcopy = target.join("debug/dos/xcopy.exe");
 
     build(&target);
     let before = fs::metadata(&module).unwrap().modified().unwrap();
@@ -67,6 +69,12 @@ fn cached_build_restores_a_missing_command_file() {
     fs::remove_file(&tree).unwrap();
     build(&target);
     assert!(tree.is_file(), "cached build did not restore tree.exe");
+    fs::remove_file(&doskey).unwrap();
+    build(&target);
+    assert!(doskey.is_file(), "cached build did not restore doskey.exe");
+    fs::remove_file(&xcopy).unwrap();
+    build(&target);
+    assert!(xcopy.is_file(), "cached build did not restore xcopy.exe");
     let obsolete = target.join("debug/dos/help.com");
     assert!(
         !obsolete.exists(),

@@ -5,7 +5,7 @@ mod build_version;
 
 #[test]
 fn build_number_counts_full_hours_and_rejects_overflow() {
-    let epoch = 1_798_502_400;
+    let epoch = 1_798_761_600;
     assert_eq!(build_version::hours(epoch, epoch).unwrap(), 0);
     assert_eq!(build_version::hours(epoch, epoch + 3599).unwrap(), 0);
     assert_eq!(build_version::hours(epoch, epoch + 3600).unwrap(), 1);

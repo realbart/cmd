@@ -20,7 +20,9 @@ EXIT [/B] [status]
 
 ## Still open
 
-- Quoted/trailing forms and any wider-than-64-bit decimal syntax.
+- Quoted status text and any wider-than-64-bit decimal are invalid and produce
+  0 rather than preserving the prior error level.
+- Trailing forms remain open.
 - Consolidated interactive, batch and call-stack tests.
 
 Runtime `EXIT /?` uses the shared help renderer and does not end the session.

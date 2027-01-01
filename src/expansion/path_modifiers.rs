@@ -15,7 +15,7 @@ pub(crate) fn apply(
         .collect::<Vec<_>>();
     if modifiers
         .iter()
-        .any(|modifier| !matches!(modifier, b'f' | b'd' | b'p' | b'n' | b'x'))
+        .any(|modifier| !matches!(modifier, b'f' | b'd' | b'p' | b'n' | b'x' | b'z'))
     {
         return Err(UnsupportedModifier);
     }
@@ -39,6 +39,16 @@ pub(crate) fn apply(
         ""
     };
     let path = drive_path.strip_prefix(drive).unwrap_or(drive_path);
+    if modifiers.len() == 1 && modifiers[0] == b'z' {
+        let size = drives
+            .native(value)
+            .ok()
+            .and_then(|path| path.metadata().ok())
+            .filter(|metadata| metadata.is_file())
+            .map(|metadata| metadata.len().to_string())
+            .unwrap_or_default();
+        return Ok(size.into_bytes());
+    }
     if !modifiers
         .iter()
         .any(|modifier| matches!(modifier, b'd' | b'p' | b'n' | b'x'))

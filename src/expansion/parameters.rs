@@ -1,6 +1,8 @@
 //! The parameters of a batch file: `%0` to `%9` and `%*`.
 
 use super::{path_modifiers, UnsupportedModifier};
+use crate::search_path;
+use crate::variables::Variables;
 
 const QUOTE: &[u8] = b"\"";
 
@@ -60,6 +62,7 @@ impl Arguments {
         text: &'a [u8],
         output: &mut Vec<u8>,
         drives: Option<&crate::drives::Drives>,
+        variables: &Variables,
     ) -> Result<Option<&'a [u8]>, UnsupportedModifier> {
         let rest = match text {
             [b'*', rest @ ..] => {
@@ -76,10 +79,30 @@ impl Arguments {
                 };
                 let digit = rest[modifier_end];
                 let modifiers = &rest[..modifier_end];
-                if modifiers.iter().any(|byte| !byte.is_ascii_alphabetic()) {
+                let path_modifiers = modifiers
+                    .windows(b"$PATH:".len())
+                    .position(|bytes| bytes.eq_ignore_ascii_case(b"$PATH:"))
+                    .map(|start| (&modifiers[..start], &modifiers[start + 6..]));
+                if path_modifiers.is_none()
+                    && modifiers.iter().any(|byte| !byte.is_ascii_alphabetic())
+                {
                     return Err(UnsupportedModifier);
                 }
-                if modifiers.is_empty() {
+                if let Some((prefix, remainder)) = path_modifiers {
+                    if !remainder.is_empty() {
+                        return Err(UnsupportedModifier);
+                    }
+                    let drives = drives.ok_or(UnsupportedModifier)?;
+                    let Some(found) = find_on_path(drives, variables, self.value(digit)) else {
+                        return Ok(Some(&rest[modifier_end + 1..]));
+                    };
+                    output.extend_from_slice(&path_modifiers::apply(
+                        drives,
+                        found.as_bytes(),
+                        prefix,
+                        Some(found.as_bytes()),
+                    )?);
+                } else if modifiers.is_empty() {
                     output.extend_from_slice(unquoted(self.value(digit)));
                 } else {
                     let drives = drives.ok_or(UnsupportedModifier)?;
@@ -92,6 +115,31 @@ impl Arguments {
                         modifiers,
                         full,
                     )?);
+                }
+
+                fn find_on_path(
+                    drives: &crate::drives::Drives,
+                    variables: &Variables,
+                    name: &[u8],
+                ) -> Option<String> {
+                    let name = std::str::from_utf8(name).ok()?;
+                    let name = name.trim_matches('"');
+                    let path = variables.get(b"PATH")?;
+                    let path = std::str::from_utf8(path).ok()?;
+                    for directory in search_path::entries(path) {
+                        let candidate = if directory.ends_with('\\') {
+                            format!("{directory}{name}")
+                        } else {
+                            format!("{directory}\\{name}")
+                        };
+                        if drives
+                            .native(&candidate)
+                            .is_ok_and(|native| native.is_file())
+                        {
+                            return drives.shown(&candidate).ok();
+                        }
+                    }
+                    None
                 }
                 &rest[modifier_end + 1..]
             }

@@ -6,7 +6,8 @@
 mod module_interface;
 
 use module_interface::{
-    ModuleContext, ENTRY_DIRECTORY, FILESYSTEM_INTERFACE_VERSION, INTERFACE_VERSION, TREE_MARKER,
+    ModuleContext, ENTRY_DIRECTORY, ENTRY_DIRECTORY_SYMLINK, FILESYSTEM_INTERFACE_VERSION,
+    INTERFACE_VERSION, TREE_MARKER,
 };
 use std::ffi::{c_void, CStr};
 
@@ -30,6 +31,67 @@ struct Tree {
 struct Entry {
     name: String,
     kind: u32,
+}
+
+struct Style {
+    branch_last: &'static str,
+    branch_middle: &'static str,
+    child_last: &'static str,
+    child_middle: &'static str,
+    pipe: &'static str,
+    file_last: &'static str,
+    file_middle: &'static str,
+    folder_prefix: &'static str,
+    file_prefix: &'static str,
+}
+
+fn style(tree: &Tree) -> Style {
+    match (tree.emoji, tree.ascii) {
+        (false, false) => Style {
+            branch_last: "└───",
+            branch_middle: "├───",
+            child_last: "    ",
+            child_middle: "│   ",
+            pipe: "│",
+            file_last: "    ",
+            file_middle: "│   ",
+            folder_prefix: "",
+            file_prefix: "",
+        },
+        (false, true) => Style {
+            branch_last: "\\---",
+            branch_middle: "+---",
+            child_last: "    ",
+            child_middle: "|   ",
+            pipe: "|",
+            file_last: "    ",
+            file_middle: "|   ",
+            folder_prefix: "",
+            file_prefix: "",
+        },
+        (true, false) => Style {
+            branch_last: "└─",
+            branch_middle: "├─",
+            child_last: "  ",
+            child_middle: "│ ",
+            pipe: "│",
+            file_last: "  ",
+            file_middle: "│ ",
+            folder_prefix: "📁 ",
+            file_prefix: "📄 ",
+        },
+        (true, true) => Style {
+            branch_last: "`-",
+            branch_middle: "+-",
+            child_last: "  ",
+            child_middle: ": ",
+            pipe: ":",
+            file_last: "  ",
+            file_middle: ": ",
+            folder_prefix: "📁 ",
+            file_prefix: "📄 ",
+        },
+    }
 }
 
 unsafe extern "C" fn collect_path(state: *mut c_void, bytes: *const u8, length: usize) -> i32 {
@@ -122,6 +184,7 @@ unsafe fn walk(
     tree: &Tree,
     path: &str,
     prefix: &str,
+    initial_prefix_length: usize,
     output: &mut String,
 ) -> bool {
     let Some(entries) = enumerate(context, path) else {
@@ -129,78 +192,52 @@ unsafe fn walk(
     };
     let directories: Vec<_> = entries
         .iter()
-        .filter(|entry| entry.kind == ENTRY_DIRECTORY)
+        .filter(|entry| {
+            matches!(entry.kind, ENTRY_DIRECTORY | ENTRY_DIRECTORY_SYMLINK)
+                && !entry.name.starts_with('.')
+        })
         .collect();
+    let style = style(tree);
     if tree.files {
-        for entry in entries
+        let files: Vec<_> = entries
             .iter()
             .filter(|entry| entry.kind != ENTRY_DIRECTORY && !entry.name.starts_with('.'))
-        {
-            let marker = if tree.emoji { "📄 " } else { "" };
-            output.push_str(prefix);
-            output.push_str(if tree.emoji && tree.ascii {
-                ":-"
+            .collect();
+        for entry in &files {
+            let file_indent = if directories.is_empty() {
+                style.file_last
             } else {
-                "   "
-            });
-            output.push_str(marker);
+                style.file_middle
+            };
+            output.push_str(prefix);
+            output.push_str(file_indent);
+            output.push_str(style.file_prefix);
             output.push_str(&entry.name);
             output.push('\n');
         }
+        if !files.is_empty() {
+            output.push_str(prefix);
+            if !directories.is_empty() {
+                output.push_str(style.pipe);
+            }
+            output.push('\n');
+        }
     }
-    for (index, entry) in directories
-        .iter()
-        .filter(|entry| !entry.name.starts_with('.'))
-        .enumerate()
-    {
+    for (index, entry) in directories.iter().enumerate() {
         let last = index + 1 == directories.len();
-        let branch = if tree.emoji && tree.ascii {
-            if last {
-                "`-"
-            } else {
-                "+-"
-            }
-        } else if tree.ascii {
-            if last {
-                "\\---"
-            } else {
-                "+---"
-            }
-        } else if tree.emoji {
-            if last {
-                "└─"
-            } else {
-                "├─"
-            }
+        let branch = if last {
+            style.branch_last
         } else {
-            if last {
-                "└───"
-            } else {
-                "├───"
-            }
+            style.branch_middle
         };
-        let child_indent = if tree.emoji {
-            if last {
-                "  "
-            } else {
-                "│ "
-            }
-        } else if tree.ascii {
-            if last {
-                "    "
-            } else {
-                "|   "
-            }
+        let child_indent = if last {
+            style.child_last
         } else {
-            if last {
-                "    "
-            } else {
-                "│   "
-            }
+            style.child_middle
         };
         output.push_str(prefix);
         output.push_str(branch);
-        output.push_str(if tree.emoji { " 📁 " } else { "" });
+        output.push_str(style.folder_prefix);
         output.push_str(&entry.name);
         output.push('\n');
         let child = if path.ends_with('\\') {
@@ -209,7 +246,17 @@ unsafe fn walk(
             format!("{path}\\{}", entry.name)
         };
         let child_prefix = format!("{prefix}{child_indent}");
-        if !walk(context, tree, &child, &child_prefix, output) {
+        if entry.kind == ENTRY_DIRECTORY_SYMLINK {
+            continue;
+        }
+        if !walk(
+            context,
+            tree,
+            &child,
+            &child_prefix,
+            initial_prefix_length,
+            output,
+        ) {
             return false;
         }
     }
@@ -269,11 +316,13 @@ pub unsafe extern "C" fn execute(context: *const ModuleContext) -> i32 {
     }
     output.push_str(&root);
     output.push('\n');
+    let initial_prefix = if tree.emoji { " " } else { "" };
     if !walk(
         context,
         &tree,
         &root,
-        if tree.emoji { " " } else { "" },
+        initial_prefix,
+        initial_prefix.len(),
         &mut output,
     ) {
         return 1;

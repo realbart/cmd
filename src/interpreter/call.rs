@@ -2,6 +2,7 @@
 
 use super::session::Session;
 use super::{batch, execute, help, labels};
+use crate::command_line::parse;
 use crate::expansion::{expand, Source};
 use std::io;
 
@@ -41,5 +42,13 @@ pub fn run(session: &mut Session, rest: &[u8]) -> io::Result<()> {
             return Ok(());
         }
     };
-    execute::run_text(session, &expanded)
+    let node = match parse(&expanded) {
+        Ok(Some(node)) => node,
+        Ok(None) => return Ok(()),
+        Err(_) => {
+            session.fail("The syntax of the command is incorrect.");
+            return Ok(());
+        }
+    };
+    execute::run(session, &node)
 }

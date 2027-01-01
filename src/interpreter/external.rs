@@ -41,6 +41,18 @@ pub fn run(session: &mut Session, text: &[u8]) {
         Err(Missing::NotExecutable(file)) if is_tree_module(session, &file) => {
             return run_tree_module(session, program, &file, arguments);
         }
+        Ok(file) if is_doskey_module(session, &file) => {
+            return run_doskey_module(session, program, &file, arguments);
+        }
+        Err(Missing::NotExecutable(file)) if is_doskey_module(session, &file) => {
+            return run_doskey_module(session, program, &file, arguments);
+        }
+        Ok(file) if is_xcopy_module(session, &file) => {
+            return run_xcopy_module(session, program, &file, arguments);
+        }
+        Err(Missing::NotExecutable(file)) if is_xcopy_module(session, &file) => {
+            return run_xcopy_module(session, program, &file, arguments);
+        }
         Ok(file) => file,
         Err(Missing::NotFound) => match find_command_module(session, program) {
             Some(file) if is_help_module(session, &file) => {
@@ -48,6 +60,12 @@ pub fn run(session: &mut Session, text: &[u8]) {
             }
             Some(file) if is_tree_module(session, &file) => {
                 return run_tree_module(session, program, &file, arguments);
+            }
+            Some(file) if is_doskey_module(session, &file) => {
+                return run_doskey_module(session, program, &file, arguments);
+            }
+            Some(file) if is_xcopy_module(session, &file) => {
+                return run_xcopy_module(session, program, &file, arguments);
             }
             Some(file) => file,
             None => return not_recognized(session, program),
@@ -84,14 +102,23 @@ fn find_command_module(session: &Session, program: &[u8]) -> Option<std::path::P
     let mut name = program.to_vec();
     name.extend_from_slice(b".exe");
     match programs::find(session, &name) {
-        Ok(file) if is_trusted_help(session, &file) || is_trusted_tree(session, &file) => {
-            Some(file)
-        }
-        Err(Missing::NotExecutable(file))
-            if is_help_module(session, &file) || is_tree_module(session, &file) =>
+        Ok(file)
+            if is_trusted_help(session, &file)
+                || is_trusted_tree(session, &file)
+                || is_trusted_doskey(session, &file)
+                || is_trusted_xcopy(session, &file) =>
         {
             Some(file)
         }
+        Err(Missing::NotExecutable(file))
+            if is_help_module(session, &file)
+                || is_tree_module(session, &file)
+                || is_doskey_module(session, &file)
+                || is_xcopy_module(session, &file) =>
+        {
+            Some(file)
+        }
+
         _ => None,
     }
 }
@@ -130,6 +157,40 @@ fn is_trusted_tree(session: &Session, file: &std::path::Path) -> bool {
         && fs::read(file).is_ok_and(|contents| module_file::is_tree(&contents))
 }
 
+fn is_doskey_module(session: &Session, file: &std::path::Path) -> bool {
+    #[cfg(unix)]
+    {
+        session.is_dos_command_file(file)
+            && crate::module_loader::is_loadable_doskey(file).unwrap_or(false)
+    }
+    #[cfg(not(unix))]
+    {
+        is_trusted_doskey(session, file)
+    }
+}
+
+fn is_trusted_doskey(session: &Session, file: &std::path::Path) -> bool {
+    session.is_dos_command_file(file)
+        && fs::read(file).is_ok_and(|contents| module_file::is_doskey(&contents))
+}
+
+fn is_xcopy_module(session: &Session, file: &std::path::Path) -> bool {
+    #[cfg(unix)]
+    {
+        session.is_dos_command_file(file)
+            && crate::module_loader::is_loadable_xcopy(file).unwrap_or(false)
+    }
+    #[cfg(not(unix))]
+    {
+        is_trusted_xcopy(session, file)
+    }
+}
+
+fn is_trusted_xcopy(session: &Session, file: &std::path::Path) -> bool {
+    session.is_dos_command_file(file)
+        && fs::read(file).is_ok_and(|contents| module_file::is_xcopy(&contents))
+}
+
 #[cfg(unix)]
 fn run_help_module(
     session: &mut Session,
@@ -159,12 +220,66 @@ fn run_tree_module(
             session.set_status(status);
             session.set_command_succeeded(status == 0);
         }
+
         Err(error) => report(session, program, &error),
     }
 }
 
 #[cfg(not(unix))]
 fn run_tree_module(
+    session: &mut Session,
+    _program: &[u8],
+    _file: &std::path::Path,
+    _arguments: &[Vec<u8>],
+) {
+    session.fail("External command modules are not supported on this platform.");
+}
+
+#[cfg(unix)]
+fn run_doskey_module(
+    session: &mut Session,
+    program: &[u8],
+    file: &std::path::Path,
+    arguments: &[Vec<u8>],
+) {
+    match crate::module_loader::load_doskey_and_run(file, session, arguments) {
+        Ok(status) => {
+            session.set_status(status);
+            session.set_command_succeeded(status == 0);
+        }
+
+        Err(error) => report(session, program, &error),
+    }
+}
+
+#[cfg(unix)]
+fn run_xcopy_module(
+    session: &mut Session,
+    program: &[u8],
+    file: &std::path::Path,
+    arguments: &[Vec<u8>],
+) {
+    match crate::module_loader::load_xcopy_and_run(file, session, arguments) {
+        Ok(status) => {
+            session.set_status(status);
+            session.set_command_succeeded(status == 0);
+        }
+        Err(error) => report(session, program, &error),
+    }
+}
+
+#[cfg(not(unix))]
+fn run_xcopy_module(
+    session: &mut Session,
+    _program: &[u8],
+    _file: &std::path::Path,
+    _arguments: &[Vec<u8>],
+) {
+    session.fail("External command modules are not supported on this platform.");
+}
+
+#[cfg(not(unix))]
+fn run_doskey_module(
     session: &mut Session,
     _program: &[u8],
     _file: &std::path::Path,

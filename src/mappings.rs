@@ -4,6 +4,7 @@ use crate::configuration::{self, Owner};
 use crate::platform;
 use crate::text::fold;
 use crate::virtual_path::{is_name, VirtualPath};
+use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -34,7 +35,12 @@ pub struct MountTable {
 impl Default for MountTable {
     fn default() -> Self {
         let native = Some(DEFAULT_NATIVE.into());
-        Self { mounts: vec![Mount { location: DEFAULT_LOCATION.into(), native }] }
+        Self {
+            mounts: vec![Mount {
+                location: DEFAULT_LOCATION.into(),
+                native,
+            }],
+        }
     }
 }
 
@@ -56,6 +62,34 @@ impl MountTable {
         &self.mounts
     }
 
+    /// Direct virtual child mounts below `directory`, with latest definition winning.
+    pub fn mounted_children(&self, directory: &VirtualPath) -> Vec<(String, Option<PathBuf>)> {
+        let mut children = BTreeMap::new();
+        for mount in &self.mounts {
+            let Some(location) =
+                VirtualPath::resolve(&mount.location, directory.drive, VirtualPath::root)
+            else {
+                continue;
+            };
+            if location.drive != directory.drive
+                || location.names.len() != directory.names.len() + 1
+                || !location
+                    .names
+                    .iter()
+                    .zip(&directory.names)
+                    .all(|(left, right)| fold(left.as_bytes()) == fold(right.as_bytes()))
+            {
+                continue;
+            }
+            let name = location.names.last().expect("one child is required");
+            children.insert(fold(name.as_bytes()), (name.clone(), mount.native.clone()));
+        }
+        children
+            .into_values()
+            .filter_map(|(name, native)| native.map(|native| (name, Some(native))))
+            .collect()
+    }
+
     /// Whether any directory is shown on a drive.
     pub fn has_drive(&self, drive: char) -> bool {
         let drive = drive.to_ascii_uppercase();
@@ -66,7 +100,11 @@ impl MountTable {
 
     /// The location of the latest mount that shows a directory.
     pub fn latest_location(&self) -> Option<String> {
-        let mount = self.mounts.iter().rev().find(|mount| mount.native.is_some())?;
+        let mount = self
+            .mounts
+            .iter()
+            .rev()
+            .find(|mount| mount.native.is_some())?;
         Some(mount.location.clone())
     }
 
@@ -77,12 +115,15 @@ impl MountTable {
             .mounts
             .iter()
             .filter_map(|mount| {
-                let location = VirtualPath::resolve(&mount.location, path.drive, VirtualPath::root)?;
+                let location =
+                    VirtualPath::resolve(&mount.location, path.drive, VirtualPath::root)?;
                 let holds = location.drive == path.drive
                     && location.names.len() <= path.names.len()
-                    && location.names.iter().zip(&path.names).all(|(a, b)| {
-                        fold(a.as_bytes()) == fold(b.as_bytes())
-                    });
+                    && location
+                        .names
+                        .iter()
+                        .zip(&path.names)
+                        .all(|(a, b)| fold(a.as_bytes()) == fold(b.as_bytes()));
                 holds.then_some((mount, location))
             })
             .max_by_key(|(_, location)| location.names.len())?;
@@ -152,9 +193,10 @@ impl MountTable {
         let mut defined = Vec::new();
         for option in options {
             let option = option.as_ref();
-            self.apply_option(option, home, &mut defined).map_err(|reason| {
-                format!("{MOUNT_OPTION} {}: {reason}", option.to_string_lossy())
-            })?;
+            self.apply_option(option, home, &mut defined)
+                .map_err(|reason| {
+                    format!("{MOUNT_OPTION} {}: {reason}", option.to_string_lossy())
+                })?;
         }
         Ok(())
     }
@@ -181,7 +223,8 @@ impl MountTable {
         if defined.contains(&key) {
             return Err(format!("{} is defined twice", mount.location));
         }
-        self.mounts.retain(|other| other.location.to_lowercase() != key);
+        self.mounts
+            .retain(|other| other.location.to_lowercase() != key);
         self.mounts.push(mount);
         defined.push(key);
         Ok(())
@@ -192,7 +235,10 @@ impl MountTable {
 fn location(text: &str) -> Result<String, String> {
     let invalid = || format!("'{text}' is not a drive or a directory on a drive");
     let mut characters = text.chars();
-    let drive = characters.next().filter(char::is_ascii_alphabetic).ok_or_else(invalid)?;
+    let drive = characters
+        .next()
+        .filter(char::is_ascii_alphabetic)
+        .ok_or_else(invalid)?;
     let rest = characters.as_str();
     let below = match rest.strip_prefix(':').unwrap_or(rest) {
         "" => "",
@@ -226,9 +272,16 @@ fn native_directory(
         path = base.join(path);
     }
     // Reading it tells both whether it is a directory and whether it is allowed.
-    fs::read_dir(&path)
-        .map_err(|error| format!("{} is not a directory that can be read: {error}", path.display()))?;
-    if path.components().any(|component| component == Component::ParentDir) {
+    fs::read_dir(&path).map_err(|error| {
+        format!(
+            "{} is not a directory that can be read: {error}",
+            path.display()
+        )
+    })?;
+    if path
+        .components()
+        .any(|component| component == Component::ParentDir)
+    {
         path = fs::canonicalize(&path)
             .map_err(|error| format!("cannot resolve {}: {error}", path.display()))?;
     }
