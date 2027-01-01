@@ -89,6 +89,12 @@ pub fn run(session: &mut Session, rest: &[u8]) -> io::Result<()> {
                 ));
                 return Ok(());
             }
+            if let Err(error) = session.refresh_hidden_attribute(&target, &source_metadata) {
+                session.fail(&format!(
+                    "The entry was renamed, but its attribute state could not be updated: {error}"
+                ));
+                return Ok(());
+            }
             session.set_status(0);
             Ok(())
         }
@@ -104,16 +110,19 @@ fn rename_pattern(session: &mut Session, source: &str, new_pattern: &str) -> io:
     let (directory, pattern) = slash.map_or((".", source), |index| {
         (&source[..index], &source[index + 1..])
     });
-    let entries = match session.drives.entries(directory) {
+    let entries = match session.entries(directory) {
         Ok(entries) => entries,
         Err(error) => {
-            session.fail(&path_error(error));
+            session.fail(&error);
             return Ok(());
         }
     };
     let mut matches = entries
         .into_iter()
         .filter_map(|entry| {
+            if entry.hidden {
+                return None;
+            }
             let captures = wildcard_captures(pattern, &entry.name)?;
             Some((entry, captures))
         })
@@ -151,6 +160,12 @@ fn rename_pattern(session: &mut Session, source: &str, new_pattern: &str) -> io:
         if let Err(error) = mklink::refresh_record_after_rename(session, &target, &metadata) {
             session.fail(&format!(
                 "The entry was renamed, but its link metadata could not be updated: {error}"
+            ));
+            return Ok(());
+        }
+        if let Err(error) = session.refresh_hidden_attribute(&target, &metadata) {
+            session.fail(&format!(
+                "The entry was renamed, but its attribute state could not be updated: {error}"
             ));
             return Ok(());
         }

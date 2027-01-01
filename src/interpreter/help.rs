@@ -30,6 +30,7 @@ pub(crate) const COMMAND_NAMES: &[&[u8]] = &[
     b"RENAME",
     b"RMDIR",
     b"SET",
+    b"ATTRIB",
     b"SETLOCAL",
     b"SHIFT",
     b"TYPE",
@@ -37,6 +38,7 @@ pub(crate) const COMMAND_NAMES: &[&[u8]] = &[
 
 const COMMANDS: &[u8] = b"CMD internal commands are:\n\
 CALL       Invoke a batch file or subroutine\n\
+ATTRIB     Display or change file attributes\n\
 COPY       Copy one regular file\n\
 CD CHDIR   Change the current directory\n\
 DEL ERASE  Delete one regular file\n\
@@ -76,6 +78,7 @@ pub fn show(session: &mut Session, command: &[u8]) -> io::Result<()> {
         b"CD" | b"CHDIR" => return session.print(super::cd::HELP_TEXT),
         b"ECHO" => return session.print(super::echo::HELP_TEXT),
         b"SET" => return session.print(super::set::HELP_TEXT),
+        b"ATTRIB" => return session.print(super::attrib::HELP_TEXT),
         b"PROMPT" => return session.print(super::prompt::HELP_TEXT),
         b"EXIT" => return session.print(super::r#exit::HELP_TEXT),
         b"CALL" => return session.print(super::call::HELP_TEXT),

@@ -7,8 +7,8 @@ use crate::module_interface::{
     ModuleArguments, ModuleContext, ModuleDoskey, ModuleFilesystem, ARGUMENTS_INTERFACE_VERSION,
     ARGUMENT_FLAG, ARGUMENT_HELP, ARGUMENT_POSITIONAL, ARGUMENT_UNKNOWN, CMD_EXECUTE_SYMBOL,
     DOSKEY_EXECUTE_SYMBOL, DOSKEY_INTERFACE_VERSION, ENTRY_DIRECTORY, ENTRY_DIRECTORY_SYMLINK,
-    ENTRY_FILE, ENTRY_OTHER, ENTRY_SYMLINK, FILESYSTEM_INTERFACE_VERSION, HELP_EXECUTE_SYMBOL,
-    INTERFACE_VERSION, TREE_EXECUTE_SYMBOL, XCOPY_EXECUTE_SYMBOL,
+    ENTRY_FILE, ENTRY_HIDDEN, ENTRY_OTHER, ENTRY_SYMLINK, FILESYSTEM_INTERFACE_VERSION,
+    HELP_EXECUTE_SYMBOL, INTERFACE_VERSION, TREE_EXECUTE_SYMBOL, XCOPY_EXECUTE_SYMBOL,
 };
 use std::ffi::CString;
 use std::fs;
@@ -383,7 +383,7 @@ unsafe extern "C" fn enumerate_directory(
             return 1;
         }
     };
-    let entries = match session.drives.entries(path) {
+    let entries = match session.entries(path) {
         Ok(entries) => entries,
         Err(error) => {
             session.fail(&error.to_string());
@@ -391,7 +391,7 @@ unsafe extern "C" fn enumerate_directory(
         }
     };
     for entry in entries {
-        let kind = if entry.file_type.is_file() {
+        let mut kind = if entry.file_type.is_file() {
             ENTRY_FILE
         } else if entry.file_type.is_dir() {
             ENTRY_DIRECTORY
@@ -404,6 +404,9 @@ unsafe extern "C" fn enumerate_directory(
         } else {
             ENTRY_OTHER
         };
+        if entry.hidden {
+            kind |= ENTRY_HIDDEN;
+        }
         if visit(visit_state, entry.name.as_ptr(), entry.name.len(), kind) != 0 {
             return 1;
         }

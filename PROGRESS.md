@@ -503,16 +503,112 @@ Status: **done**.
 - A second Bat process starts with empty live history and cannot recall the
   first process; persistent archive writes remain intact but are not loaded.
 
+## Current item: boot-scoped hidden attribute overrides
+
+Specs: `specifications/06-virtual-paths-and-environment/08-linux-hidden-attributes.md`,
+`specifications/08-command-catalogue-and-utilities/help/attrib.md`.
+Status: **done for Linux H attribute and current-boot shared state**.
+
+- Bind `ATTRIB +H/-H` overrides to dev/inode/ctime, stored in the current
+  boot's lock-protected shared state. Stale/replaced entries fall back to the
+  Linux dot-name default.
+- ATTRIB +H/-H supports one path/wildcard; shared identity is dev/inode/ctime.
+  Two processes and command-owned help pass; stale records fall back to the
+  dot-name default.
+
+## Current item: module effective hidden metadata
+
+Spec: `specifications/06-virtual-paths-and-environment/08-linux-hidden-attributes.md`,
+`help/xcopy.md`.
+Status: **done**.
+
+- Module enumeration carries a hidden flag in addition to entry kind.
+- XCOPY default/H decisions use that shared effective value, including
+  non-dot entries hidden by ATTRIB.
+
+## Current item: IF numeric overflow fallback
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/if.md`.
+Status: **done**.
+
+- A decimal outside i128 cannot be parsed numerically, so both operands use the
+  already-specified byte-string fallback.
+- Huge values compare lexically in i128-overflow cases, with no wrap.
+
+## Current item: DEL hidden attribute selection
+
+Specs: `help/del.md`, Linux hidden-attribute spec.
+Status: **done**.
+
+- Default wildcard/recursive deletion excludes effective-hidden entries.
+- `/A` includes them; `/A:H` selects hidden; `/A:-H` selects visible.
+- Explicit named files remain deletable regardless of hidden attribute.
+  Focused `/A:H` regression passed with both dot-name and product H state.
+
+## Current item: wildcard hidden-entry consistency
+
+Spec: Linux hidden-attribute spec and command help for COPY/MOVE/REN/TYPE/FOR.
+Status: **done**.
+
+- Default wildcard selection excludes effective-hidden entries across file
+  operations and FOR wildcard sets; explicit names remain addressable.
+- Wildcard COPY/MOVE/REN/TYPE/FOR omitted H entries; explicit TYPE still read
+  the same hidden path.
+
+## Current item: TREE effective hidden metadata
+
+Spec: `help/tree.md`, Linux hidden-attribute spec.
+Status: **done**.
+
+- TREE keeps the hidden bit supplied by module enumeration and excludes the
+  entry without relying only on a leading dot.
+- TREE omitted ATTRIB +H non-dot file and directory through module metadata.
+
+## Current item: ATTRIB display mode
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/attrib.md`.
+Status: **done**.
+
+- `ATTRIB path` displays `H`/blank for one entry or filename wildcard and uses
+  the effective shared hidden value.
+- Regression covers dot-name and ATTRIB-created hidden states rendering `H`.
+
+## Current item: bare ATTRIB directory display
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/attrib.md`.
+Status: **done**.
+
+- Bare `ATTRIB` displays effective attributes for all entries in the current
+  virtual directory, with status 0 for matches.
+- Regression proves dot-name and visible entries render together through bare
+  invocation. Named display also covers ATTRIB-created H state.
+- Green:
+  - `cargo test --offline --locked --test invocation bare_attrib_displays_current_directory -- --exact --nocapture`
+  - `cargo test --offline --locked --test invocation attrib_ -- --nocapture`
+  - `cargo clippy --offline --locked --all-targets -- -D warnings`
+- Next action: continue from the command-flag workflow.
+
+## Current item: hidden-state refresh on product rename
+
+Specs: `specifications/06-virtual-paths-and-environment/08-linux-hidden-attributes.md`,
+`help/ren.md`, `help/move.md`.
+Status: **done**.
+
+- REN and same-filesystem MOVE refresh any active or defaulted H record from
+  the pre-rename identity to post-rename ctime.
+- Hidden `old` remained hidden after REN and MOVE when queried by a fresh
+  process.
+
 ## Current item: synthetic mount children in directory enumeration
 
 Spec: `specifications/06-virtual-paths-and-environment/03-virtual-path-resolution.md`.
-Status: **in progress**.
+Status: **done**.
 
 - Deeper explicit mounts below a visible parent must be listed as synthetic
   children even when their native root is elsewhere. Latest mount/exclusion
   wins per case-folded child.
-- Planned regression: `C:=/`, `C:\Users=/home`, `C:\home=` exposes `Users`
-  in `C:\` and omits hidden native `home`.
+- Regression proves `C:=/`, `C:\Users=/home`, `C:\home=` exposes `Users` in
+  `C:\` and omits hidden native `home`.
 
 ## Current item: TREE file-to-directory continuation
 
@@ -588,12 +684,12 @@ Status: **done**.
 ## Current item: DIR /P interactive paging
 
 Spec: `specifications/08-command-catalogue-and-utilities/help/dir.md`.
-Status: **in progress**.
+Status: **done**.
 
 - Reuse terminal dimensions and the host input reader to page rendered output.
   Redirected output never prompts or changes bytes.
-- Planned regression: 30 bare entries on a small terminal pause once, consume
-  Enter, then print the remainder.
+- A small terminal pauses per row-bound page, consumes Enter, and resumes.
+  Redirected output remains unchanged.
 
 ## Current item: XCOPY explicit file with /I
 
@@ -721,11 +817,12 @@ Status: **done**.
 ## Current item: IF EXIST wildcard selection
 
 Spec: `specifications/08-command-catalogue-and-utilities/help/if.md`.
-Status: **in progress**.
+Status: **done**.
 
 - `IF EXIST pattern` accepts one `*`/`?` filename wildcard and uses shared
   virtual enumeration; it is true when at least one visible entry matches.
-- Planned regression: matching files/directories, no match, and symlink entries.
+- One `*`/`?` pattern matches visible files, directories and symlink entries
+  through shared enumeration.
 
 ## Current item: DOSKEY Page Up/Down history navigation
 

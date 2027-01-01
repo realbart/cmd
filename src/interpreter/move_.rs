@@ -125,16 +125,16 @@ pub fn run(session: &mut Session, rest: &[u8]) -> io::Result<()> {
         let (directory, pattern) = slash.map_or((".", source), |index| {
             (&source[..index], &source[index + 1..])
         });
-        let entries = match session.drives.entries(directory) {
+        let entries = match session.entries(directory) {
             Ok(entries) => entries,
             Err(error) => {
-                session.fail(&path_error(error));
+                session.fail(&error);
                 return Ok(());
             }
         };
         let mut matches = entries
             .into_iter()
-            .filter(|entry| wildcard_matches(pattern, &entry.name))
+            .filter(|entry| !entry.hidden && wildcard_matches(pattern, &entry.name))
             .collect::<Vec<_>>();
         matches.sort_by_key(|entry| fold(entry.name.as_bytes()));
         if matches.is_empty() {
@@ -175,6 +175,12 @@ pub fn run(session: &mut Session, rest: &[u8]) -> io::Result<()> {
                 ));
                 return Ok(());
             }
+            if let Err(error) = session.refresh_hidden_attribute(&destination, &source_metadata) {
+                session.fail(&format!(
+                    "The entry was moved, but its attribute state could not be updated: {error}"
+                ));
+                return Ok(());
+            }
         }
         session.set_status(0);
         session.print(format!("        {count} file(s) moved.\n").as_bytes())
@@ -200,6 +206,12 @@ pub fn run(session: &mut Session, rest: &[u8]) -> io::Result<()> {
     if let Err(error) = mklink::refresh_record_after_rename(session, &target, &source_metadata) {
         session.fail(&format!(
             "The entry was moved, but its link metadata could not be updated: {error}"
+        ));
+        return Ok(());
+    }
+    if let Err(error) = session.refresh_hidden_attribute(&target, &source_metadata) {
+        session.fail(&format!(
+            "The entry was moved, but its attribute state could not be updated: {error}"
         ));
         return Ok(());
     }

@@ -2,6 +2,7 @@
 
 use super::execute::run_node;
 use super::paths;
+use super::r#for::wildcard_matches;
 use super::session::Session;
 use crate::command_line::{Comparison, IfCondition, Node};
 use crate::text::fold;
@@ -31,7 +32,7 @@ Runs the parenthesised command only when the condition is true.\n\
 Comparison operators use numeric values when both operands parse; quoted or\n\
 other operands compare as strings.\n\
 \n\
-Unsupported behavior includes wildcard and device-specific EXIST rules,\n\
+Unsupported behavior includes device-specific EXIST rules,\n\
 extension toggling, token modifiers,\n\
 and unmeasured overflow behavior.\n";
 
@@ -115,6 +116,17 @@ fn path_exists(session: &mut Session, path: &[u8]) -> bool {
             return false;
         }
     };
+    if path.contains(['*', '?']) {
+        let slash = path.rfind(['\\', '/']);
+        let (directory, pattern) = slash.map_or((".", path.as_str()), |index| {
+            (&path[..index], &path[index + 1..])
+        });
+        return session.entries(directory).is_ok_and(|entries| {
+            entries
+                .iter()
+                .any(|entry| wildcard_matches(pattern, &entry.name))
+        });
+    }
     let native = match session.drives.native(&path) {
         Ok(native) => native,
         Err(error) => {

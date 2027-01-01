@@ -211,6 +211,16 @@ fn if_lss_compares_numbers_as_numbers_and_other_values_as_strings() {
 }
 
 #[test]
+fn if_overflowing_numbers_fall_back_to_string_comparison() {
+    let output = session(
+        "if 170141183460469231731687303715884105728 lss 9 echo smaller-string\n\
+if 9 gtr 170141183460469231731687303715884105728 echo greater-string\n",
+    );
+    assert_eq!(output.stdout, b"smaller-string\ngreater-string\n");
+    assert_eq!(output.stderr, "");
+}
+
+#[test]
 fn if_equ_compares_numeric_and_string_operands() {
     check_output(
         "if 0x10 equ 16 (echo hexadecimal) else (echo no)\n\
@@ -384,6 +394,14 @@ fn doskey_help_uses_one_shared_help_source() {
     let utility = session("help doskey\n");
     assert_eq!(utility.stdout, direct.stdout);
     assert_eq!(utility.stderr, "");
+}
+
+#[test]
+fn attrib_help_uses_command_owned_help() {
+    let direct = session("attrib /?\n");
+    let utility = session("help attrib\n");
+    assert!(direct.stdout.starts_with(b"ATTRIB [+H | -H]"));
+    assert_eq!(utility.stdout, direct.stdout);
 }
 
 #[test]

@@ -2,6 +2,7 @@
 
 pub mod command_line;
 mod configuration;
+mod attributes;
 pub mod dos_directory;
 mod drives;
 pub mod expansion;

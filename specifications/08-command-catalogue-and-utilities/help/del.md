@@ -64,13 +64,16 @@ ERASE /A:H *.tmp
 ## Still open
 
 - Recursive wildcards and directory traversal through a symlink.
-- `/A`, hidden/read-only attributes and recovery
+- Read-only attributes and recovery
   from partial multi-file operations.
 - `/Q` is accepted and suppresses the prompt policy; the implemented subset was
   already non-interactive. `/F` is accepted but does not bypass host Unix
   permissions.
 - `/S` recursively applies the one filename pattern in visible subdirectories.
   Symlinks are not followed.
+- `/A` includes hidden matches, `/A:H` selects effective-hidden entries and
+  `/A:-H` selects visible entries. Without `/A`, wildcard and recursive
+  selection excludes hidden entries. Explicit names are not attribute-filtered.
 - `/P` asks once per selected regular file. `Y` or `YES` confirms; an empty,
   negative or incomplete answer does not delete that file. `/Q` suppresses the
   prompt by quiet policy and therefore takes precedence when both are present.

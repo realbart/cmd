@@ -23,18 +23,24 @@ version may offer configurable persistence, but persistence is not part of
 this version.
 
 The attribute affects product behavior such as `ATTRIB`, `DIR` and documented
-file-selection switches. It does not rename files, change permissions, or
+file-selection switches. Wildcard selection in COPY, MOVE, REN, TYPE and FOR
+excludes effective-hidden entries by default; explicit paths remain usable.
+It does not rename files, change permissions, or
 change how unrelated Linux programs interpret dot-prefixed names. On Windows,
 use the actual supported Windows hidden attribute instead of applying the
 Linux filename rule.
 
-## Open design decision
+## Identity decision
 
-Exception identity and behavior across renames, moves, hard links and changes
-made outside the product are not yet specified. Do not silently pick a
-path-based or filesystem-identity-based model. Deletion, replacement and
-filesystem identifier reuse must not accidentally transfer an exception to
-an unrelated file. Explicitly decide how concurrent operations are observed.
+An exception is bound to the entry's device, inode and ctime. A record applies
+only when all three values match the current `lstat` identity. Deletion,
+replacement or external change therefore leaves the stale record unusable and
+falls back to the dot-name default. Product REN/MOVE refresh ctime for tracked
+entries in the same atomic state operation after the rename.
+
+Hard links are distinct directory entries but share inode/ctime; this identity
+is intentionally filesystem-object identity rather than pathname identity.
+Symlinks use the symlink inode itself and never follow the target.
 
 ## Acceptance tests
 

@@ -212,4 +212,17 @@ impl Terminal {
             settings.c_iflag, settings.c_oflag, settings.c_cflag, settings.c_lflag, settings.c_cc
         )
     }
+
+    pub fn set_size(&self, rows: u16, columns: u16) {
+        let size = libc::winsize {
+            ws_row: rows,
+            ws_col: columns,
+            ws_xpixel: 0,
+            ws_ypixel: 0,
+        };
+        assert_eq!(
+            unsafe { libc::ioctl(self.slave.as_raw_fd(), libc::TIOCSWINSZ, &size) },
+            0
+        );
+    }
 }

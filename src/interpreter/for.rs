@@ -138,7 +138,7 @@ fn matching_entries(session: &mut Session, pattern: &[u8], directories_only: boo
         (&pattern[..index], &pattern[index + 1..])
     });
     let parent_shown = if parent.is_empty() { "." } else { parent };
-    let entries = match session.drives.entries(parent_shown) {
+    let entries = match session.entries(parent_shown) {
         Ok(entries) => entries,
         Err(error) => {
             session.fail(&error.to_string());
@@ -148,6 +148,9 @@ fn matching_entries(session: &mut Session, pattern: &[u8], directories_only: boo
     let prefix = slash.map_or_else(String::new, |index| pattern[..=index].to_owned());
     let mut matches = Vec::new();
     for entry in entries {
+        if entry.hidden {
+            continue;
+        }
         if directories_only && !entry.file_type.is_dir() {
             continue;
         }

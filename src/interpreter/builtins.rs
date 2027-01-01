@@ -2,8 +2,8 @@
 
 use super::session::Session;
 use super::{
-    call, cd, copy, del, dir, echo, endlocal, goto, md, mklink, move_, prompt, r#exit, rd, rem,
-    ren, set, setlocal, shift, type_,
+    attrib, call, cd, copy, del, dir, echo, endlocal, goto, md, mklink, move_, prompt, r#exit, rd,
+    rem, ren, set, setlocal, shift, type_,
 };
 use crate::command_line::without_echo_suppression;
 use crate::text::fold;
@@ -28,6 +28,7 @@ pub fn run(session: &mut Session, text: &[u8]) -> io::Result<bool> {
     let (name, rest) = text.split_at(end);
     match fold(name).as_slice() {
         b"ECHO" => echo::run(session, rest)?,
+        b"ATTRIB" => attrib::run(session, rest)?,
         b"SET" => set::run(session, rest)?,
         b"PROMPT" => prompt::run(session, rest)?,
         b"CD" | b"CHDIR" => cd::run(session, rest)?,

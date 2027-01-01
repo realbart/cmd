@@ -272,16 +272,16 @@ fn copy_pattern(
         session.fail(SYNTAX_ERROR);
         return Ok(());
     };
-    let entries = match session.drives.entries(directory) {
+    let entries = match session.entries(directory) {
         Ok(entries) => entries,
         Err(error) => {
-            session.fail(&path_error(error));
+            session.fail(&error);
             return Ok(());
         }
     };
     let mut matches = Vec::new();
     for entry in entries {
-        if entry.file_type.is_file() && wildcard_matches(pattern, &entry.name) {
+        if !entry.hidden && entry.file_type.is_file() && wildcard_matches(pattern, &entry.name) {
             matches.push((entry.name, entry.path));
         }
     }

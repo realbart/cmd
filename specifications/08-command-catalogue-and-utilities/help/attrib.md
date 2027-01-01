@@ -1,7 +1,7 @@
 # ATTRIB
 
-**Status:** Modern Windows reference draft; not implemented or validated
-against MS-DOS 6.22. [Source](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/attrib)
+**Status:** Linux hidden-attribute subset implemented; other attributes are
+not implemented. [Source](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/attrib)
 
 **Windows 95 observation:** The `ATTRIB /?` screen visible on 2026-12-28 in
 the [PCjs Windows 95 4.00.950 machine](https://www.pcjs.org/software/pcx86/sys/windows/win95/4.00.950/)
@@ -42,6 +42,8 @@ ATTRIB -R *.log /S
 
 The agreed Linux hidden-attribute behavior is specified
 [separately](../../06-virtual-paths-and-environment/08-linux-hidden-attributes.md).
-Other attributes, persistence, symlinks and permissions are not resolved by
-this draft. Test each supported attribute, combinations, wildcards, shared
-sessions, recursion, errors and machine restart with bounded timeouts.
+Implemented: `+H/-H` for one path or filename wildcard, shared current-boot
+state, identity validation and DIR integration. Display-only `ATTRIB`, `ATTRIB path` and
+filename wildcard show `H` or blank before the full virtual path. Other
+attributes, recursion,
+multiple patterns, permissions and persistence across reboot remain open.

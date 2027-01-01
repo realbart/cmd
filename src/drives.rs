@@ -30,6 +30,7 @@ pub(crate) struct DirectoryEntry {
     pub modified: Option<std::time::SystemTime>,
     pub created: Option<std::time::SystemTime>,
     pub accessed: Option<std::time::SystemTime>,
+    pub hidden: bool,
 }
 
 impl fmt::Display for PathError {
@@ -150,6 +151,7 @@ impl Drives {
             }
             let file_type = entry.file_type().map_err(PathError::Io)?;
             let metadata = entry.metadata().map_err(PathError::Io)?;
+            let hidden = name.starts_with('.');
             visible.push(DirectoryEntry {
                 name,
                 path: entry.path(),
@@ -158,6 +160,7 @@ impl Drives {
                 modified: metadata.modified().ok(),
                 created: metadata.created().ok(),
                 accessed: metadata.accessed().ok(),
+                hidden,
             });
         }
         let existing = visible
@@ -175,6 +178,7 @@ impl Drives {
             if !metadata.is_dir() {
                 continue;
             }
+            let hidden = name.starts_with('.');
             visible.push(DirectoryEntry {
                 name,
                 path: native,
@@ -183,6 +187,7 @@ impl Drives {
                 modified: metadata.modified().ok(),
                 created: metadata.created().ok(),
                 accessed: metadata.accessed().ok(),
+                hidden,
             });
         }
 

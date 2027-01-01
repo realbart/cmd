@@ -348,7 +348,7 @@ fn file_candidates(session: &Session, token: &[u8]) -> Vec<Candidate> {
         Some(index) => (&text[..index], &text[..=index], &text[index + 1..]),
         None => (".", "", text.as_ref()),
     };
-    let Ok(entries) = session.drives.entries(directory) else {
+    let Ok(entries) = session.entries(directory) else {
         return Vec::new();
     };
     entries
@@ -632,4 +632,3 @@ fn trim_history(lines: &mut Vec<Vec<u8>>, limit: usize) {
         lines.drain(..lines.len() - limit);
     }
 }
-

@@ -1108,6 +1108,180 @@ fn dir_b_omits_entries_hidden_by_deeper_mounts() {
 }
 
 #[test]
+fn attrib_hidden_override_is_shared_and_visible_to_dir() {
+    let directory = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("attrib-hidden");
+    let home = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("attrib-hidden-home");
+    let _ = fs::remove_dir_all(&directory);
+    let _ = fs::remove_dir_all(&home);
+    fs::create_dir_all(&directory).unwrap();
+    fs::create_dir_all(&home).unwrap();
+    fs::write(directory.join("normal"), b"x").unwrap();
+    fs::write(directory.join(".dot"), b"d").unwrap();
+
+    let mut set = bat(&[]);
+    set.current_dir(&directory)
+        .env("HOME", &home)
+        .env_remove("PROMPT");
+    let output = run_piped(set, b"attrib +h normal\nattrib -h .dot\n".to_vec());
+    assert_eq!(output.status, 0);
+    assert_eq!(output.stderr, "");
+
+    let mut list = bat(&[]);
+    list.current_dir(&directory)
+        .env("HOME", &home)
+        .env_remove("PROMPT");
+    let output = run_piped(list, b"dir /b\n".to_vec());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.lines().any(|line| line == ".dot"));
+    assert!(!stdout.lines().any(|line| line == "normal"));
+}
+
+#[test]
+fn attrib_hidden_wildcard_updates_all_matches() {
+    let directory =
+        std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("attrib-hidden-wildcard");
+    let home =
+        std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("attrib-hidden-wildcard-home");
+    let _ = fs::remove_dir_all(&directory);
+    let _ = fs::remove_dir_all(&home);
+    fs::create_dir_all(&directory).unwrap();
+    fs::create_dir_all(&home).unwrap();
+    fs::write(directory.join("one.txt"), b"1").unwrap();
+    fs::write(directory.join("two.txt"), b"2").unwrap();
+    fs::write(directory.join("keep.bin"), b"k").unwrap();
+    let mut command = bat(&[]);
+    command
+        .current_dir(&directory)
+        .env("HOME", &home)
+        .env_remove("PROMPT");
+    let output = run_piped(command, b"attrib +h *.txt\ndir /b\n".to_vec());
+    assert_eq!(output.stdout, b"keep.bin\n");
+    assert_eq!(output.stderr, "");
+}
+
+#[test]
+fn wildcard_file_commands_skip_effective_hidden_entries() {
+    let directory = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("wildcard-hidden-state");
+    let home = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("wildcard-hidden-state-home");
+    let _ = fs::remove_dir_all(&directory);
+    let _ = fs::remove_dir_all(&home);
+    fs::create_dir_all(directory.join("copy-target")).unwrap();
+    fs::create_dir_all(directory.join("move-target")).unwrap();
+    fs::create_dir_all(&home).unwrap();
+    for name in [
+        "hidden.cpy",
+        "hidden.mov",
+        "hidden.ren",
+        "hidden.typ",
+        "hidden.for",
+    ] {
+        fs::write(directory.join(name), b"hidden").unwrap();
+    }
+    let mut command = bat(&[]);
+    command
+        .current_dir(&directory)
+        .env("HOME", &home)
+        .env_remove("PROMPT");
+    let output = run_piped(
+        command,
+        b"attrib +h hidden.*\n\
+copy *.cpy copy-target\n\
+move *.mov move-target\n\
+ren *.ren *.new\n\
+type *.typ\n\
+for %i in (*.for) do echo %i\n\
+type hidden.typ\n"
+            .to_vec(),
+    );
+    assert!(output.stdout.ends_with(b"hidden"));
+    assert!(!directory.join("copy-target/hidden.cpy").exists());
+    assert!(directory.join("hidden.mov").exists());
+    assert!(directory.join("hidden.ren").exists());
+    assert!(!directory.join("hidden.new").exists());
+    assert_eq!(output.stderr.matches("system cannot find").count(), 4);
+}
+
+#[test]
+fn attrib_displays_effective_hidden_state() {
+    let directory = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("attrib-display");
+    let home = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("attrib-display-home");
+    let _ = fs::remove_dir_all(&directory);
+    let _ = fs::remove_dir_all(&home);
+    fs::create_dir_all(&directory).unwrap();
+    fs::create_dir_all(&home).unwrap();
+    fs::write(directory.join(".dot"), b"d").unwrap();
+    fs::write(directory.join("normal"), b"n").unwrap();
+    let mut command = bat(&[]);
+    command
+        .current_dir(&directory)
+        .env("HOME", &home)
+        .env_remove("PROMPT");
+    let output = run_piped(command, b"attrib +h normal\nattrib *\n".to_vec());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout
+        .lines()
+        .any(|line| line.starts_with("H  ") && line.ends_with("\\.dot")));
+    assert!(stdout
+        .lines()
+        .any(|line| line.starts_with("H  ") && line.ends_with("\\normal")));
+    assert_eq!(output.stderr, "");
+}
+
+#[test]
+fn bare_attrib_displays_current_directory() {
+    let directory = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("bare-attrib");
+    let home = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("bare-attrib-home");
+    let _ = fs::remove_dir_all(&directory);
+    let _ = fs::remove_dir_all(&home);
+    fs::create_dir_all(&directory).unwrap();
+    fs::create_dir_all(&home).unwrap();
+    fs::write(directory.join(".hidden"), b"h").unwrap();
+    fs::write(directory.join("visible"), b"v").unwrap();
+    let mut command = bat(&[]);
+    command
+        .current_dir(&directory)
+        .env("HOME", &home)
+        .env_remove("PROMPT");
+    let output = run_piped(command, b"attrib\n".to_vec());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout
+        .lines()
+        .any(|line| line.starts_with("H  ") && line.ends_with("\\.hidden")));
+    assert!(stdout
+        .lines()
+        .any(|line| line.starts_with("   ") && line.ends_with("\\visible")));
+    assert_eq!(output.stderr, "");
+}
+
+#[test]
+fn attrib_hidden_override_survives_product_rename_and_move() {
+    let directory = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("attrib-ren-move");
+    let home = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("attrib-ren-move-home");
+    let _ = fs::remove_dir_all(&directory);
+    let _ = fs::remove_dir_all(&home);
+    fs::create_dir_all(directory.join("destination")).unwrap();
+    fs::create_dir_all(&home).unwrap();
+    fs::write(directory.join("old"), b"x").unwrap();
+    let mut command = bat(&[]);
+    command
+        .current_dir(&directory)
+        .env("HOME", &home)
+        .env_remove("PROMPT");
+    let output = run_piped(
+        command,
+        b"attrib +h old\nren old renamed\nmove renamed destination\n".to_vec(),
+    );
+    assert_eq!(output.status, 0, "{}", output.stderr);
+    let mut command = bat(&[]);
+    command
+        .current_dir(&directory)
+        .env("HOME", &home)
+        .env_remove("PROMPT");
+    let output = run_piped(command, b"dir destination /b\n".to_vec());
+    assert_eq!(output.stdout, b"");
+}
+
+#[test]
 fn del_and_erase_delete_one_regular_file() {
     let directory = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("delete-file");
     let _ = fs::remove_dir_all(&directory);
@@ -1271,6 +1445,34 @@ fn del_accepts_multiple_names_and_patterns() {
     assert!(!root.join("a.log").exists());
     assert!(!root.join("b.log").exists());
     assert!(root.join("keep.bin").exists());
+}
+
+#[test]
+fn del_attribute_selection_uses_effective_hidden_state() {
+    let directory = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("del-hidden-attributes");
+    let home = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("del-hidden-attributes-home");
+    let _ = fs::remove_dir_all(&directory);
+    let _ = fs::remove_dir_all(&home);
+    fs::create_dir_all(&directory).unwrap();
+    fs::create_dir_all(&home).unwrap();
+    fs::write(directory.join("visible.txt"), b"v").unwrap();
+    fs::write(directory.join(".dot.txt"), b"d").unwrap();
+    fs::write(directory.join("product.txt"), b"p").unwrap();
+    let mut command = bat(&[]);
+    command
+        .current_dir(&directory)
+        .env("HOME", &home)
+        .env_remove("PROMPT");
+    let output = run_piped(
+        command,
+        b"attrib +h product.txt\n\
+del /a:h *.txt /q\n"
+            .to_vec(),
+    );
+    assert_eq!(output.stderr, "");
+    assert!(directory.join("visible.txt").is_file());
+    assert!(!directory.join(".dot.txt").exists());
+    assert!(!directory.join("product.txt").exists());
 }
 
 #[test]
@@ -1802,6 +2004,33 @@ fn tree_hides_dot_entries_and_does_not_follow_symlink_directories() {
 }
 
 #[test]
+fn tree_uses_effective_hidden_attribute_from_host() {
+    let directory = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("tree-attrib-hidden");
+    let home = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("tree-attrib-hidden-home");
+    let _ = fs::remove_dir_all(&directory);
+    let _ = fs::remove_dir_all(&home);
+    fs::create_dir_all(directory.join("root/hidden-dir")).unwrap();
+    fs::create_dir_all(&home).unwrap();
+    fs::write(directory.join("root/hidden-file"), b"x").unwrap();
+    fs::write(directory.join("root/hidden-dir/inside"), b"i").unwrap();
+    let mut command = bat(&[]);
+    command
+        .current_dir(&directory)
+        .env("HOME", &home)
+        .env_remove("PROMPT");
+    let output = run_piped(
+        command,
+        b"attrib +h root\\hidden-file\nattrib +h root\\hidden-dir\ntree root /e /f\n".to_vec(),
+    );
+    assert!(!output.stdout.contains(&0));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(!stdout.contains("hidden-file"));
+    assert!(!stdout.contains("hidden-dir"));
+    assert!(!stdout.contains("inside"));
+    assert_eq!(output.stderr, "");
+}
+
+#[test]
 fn xcopy_external_module_copies_recursive_and_empty_directories() {
     let directory = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("xcopy-recursive");
     let _ = fs::remove_dir_all(&directory);
@@ -1982,6 +2211,29 @@ fn xcopy_h_controls_hidden_files_and_directories() {
     assert!(!directory.join("normal/.hidden-dir").exists());
     assert!(directory.join("hidden/.hidden").is_file());
     assert!(directory.join("hidden/.hidden-dir/inside").is_file());
+}
+
+#[test]
+fn xcopy_uses_product_hidden_attribute_for_selection() {
+    let directory = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("xcopy-attrib-hidden");
+    let home = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("xcopy-attrib-hidden-home");
+    let _ = fs::remove_dir_all(&directory);
+    let _ = fs::remove_dir_all(&home);
+    fs::create_dir_all(directory.join("source")).unwrap();
+    fs::create_dir_all(&home).unwrap();
+    fs::write(directory.join("source/normal"), b"n").unwrap();
+    let mut command = bat(&[]);
+    command
+        .current_dir(&directory)
+        .env("HOME", &home)
+        .env_remove("PROMPT");
+    let output = run_piped(
+        command,
+        b"attrib +h source\\normal\nxcopy source normal /q\nxcopy source hidden /h /q\n".to_vec(),
+    );
+    assert_eq!(output.stderr, "");
+    assert!(!directory.join("normal/normal").exists());
+    assert_eq!(fs::read(directory.join("hidden/normal")).unwrap(), b"n");
 }
 
 #[test]

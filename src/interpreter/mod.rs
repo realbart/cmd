@@ -1,6 +1,7 @@
 //! Runs what the user asked for. Without arguments `bat` reads and runs command
 //! lines itself; the `-c` and `-k` forms run command text in that interpreter.
 
+mod attrib;
 mod batch;
 mod builtins;
 mod call;

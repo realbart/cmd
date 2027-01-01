@@ -88,6 +88,7 @@ pub const ENTRY_DIRECTORY: u32 = 2;
 pub const ENTRY_SYMLINK: u32 = 3;
 pub const ENTRY_OTHER: u32 = 4;
 pub const ENTRY_DIRECTORY_SYMLINK: u32 = 5;
+pub const ENTRY_HIDDEN: u32 = 0x100;
 
 pub type RenderHelp =
     unsafe extern "C" fn(state: *mut c_void, command: *const u8, command_length: usize) -> i32;

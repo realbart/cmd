@@ -3,6 +3,7 @@
 use super::environment::{import_environment, native_value};
 use super::{Context, PATH_VARIABLE};
 use crate::drives::Drives;
+use crate::drives::PathError;
 use crate::mappings::MountTable;
 use crate::platform;
 use crate::search_path;
@@ -68,6 +69,8 @@ pub struct Session {
     doskey_macros: DoskeyMacros,
     doskey_macro_scope: Vec<u8>,
     doskey_insert_mode: bool,
+    attribute_state: Option<StateStore>,
+    attribute_state_error: Option<String>,
 }
 
 impl Session {
@@ -87,6 +90,13 @@ impl Session {
             &context.mounts,
             &context.dos_directory,
         )?;
+        let (attribute_state, attribute_state_error) = match home.as_ref() {
+            Some(home) => match StateStore::open_current(home) {
+                Ok(store) => (Some(store), None),
+                Err(error) => (None, Some(error)),
+            },
+            None => (None, Some("no usable home directory".to_owned())),
+        };
         let mut session = Self {
             home: home.clone(),
             dos_directory: context.dos_directory.clone(),
@@ -111,6 +121,8 @@ impl Session {
             doskey_macros: RefCell::new(BTreeMap::new()),
             doskey_macro_scope: b"BAT".to_vec(),
             doskey_insert_mode: false,
+            attribute_state,
+            attribute_state_error,
         };
         if let Some(warning) = warning {
             // There is no other place to report that standard error is closed.
@@ -369,6 +381,54 @@ impl Session {
 
     pub(crate) fn doskey_insert_mode(&self) -> bool {
         self.doskey_insert_mode
+    }
+
+    pub(crate) fn entries(&self, path: &str) -> Result<Vec<crate::drives::DirectoryEntry>, String> {
+        let mut entries = self.drives.entries(path).map_err(|error| match error {
+            PathError::Io(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                "The system cannot find the path specified.".to_owned()
+            }
+            error => error.to_string(),
+        })?;
+        for entry in &mut entries {
+            entry.hidden = crate::attributes::effective_hidden(
+                self.attribute_state.as_ref(),
+                &entry.path,
+                &entry.name,
+            )?;
+        }
+        Ok(entries)
+    }
+
+    pub(crate) fn set_hidden_attribute(&self, path: &str, hidden: bool) -> Result<(), String> {
+        let store = self.attribute_state.as_ref().ok_or_else(|| {
+            format!(
+                "attribute state is unavailable: {}",
+                self.attribute_state_error
+                    .as_deref()
+                    .unwrap_or("no state store")
+            )
+        })?;
+        let native = self
+            .drives
+            .native(path)
+            .map_err(|error| error.to_string())?;
+        let name = native
+            .file_name()
+            .and_then(|name| name.to_str())
+            .ok_or_else(|| "attribute target has an unsupported name".to_owned())?;
+        crate::attributes::set_hidden(store, &native, name, hidden)
+    }
+
+    pub(crate) fn refresh_hidden_attribute(
+        &self,
+        path: &std::path::Path,
+        before: &std::fs::Metadata,
+    ) -> Result<(), String> {
+        let Some(store) = self.attribute_state.as_ref() else {
+            return Ok(());
+        };
+        crate::attributes::refresh(store, path, before)
     }
 
     pub(crate) fn expand_doskey_macro(&self, line: &[u8]) -> Vec<u8> {

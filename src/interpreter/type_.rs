@@ -46,17 +46,20 @@ pub fn run(session: &mut Session, rest: &[u8]) -> io::Result<()> {
                 session.fail(SYNTAX_ERROR);
                 return Ok(());
             };
-            let mut entries = match session.drives.entries(directory) {
+            let mut entries = match session.entries(directory) {
                 Ok(entries) => entries,
                 Err(error) => {
-                    session.fail(&path_error(error));
+                    session.fail(&error);
                     return Ok(());
                 }
             };
             entries.sort_by_key(|entry| fold(entry.name.as_bytes()));
             let mut matched = false;
             for entry in entries {
-                if entry.file_type.is_file() && wildcard_matches(pattern, &entry.name) {
+                if !entry.hidden
+                    && entry.file_type.is_file()
+                    && wildcard_matches(pattern, &entry.name)
+                {
                     matched = true;
                     let bytes = match fs::read(&entry.path) {
                         Ok(bytes) => bytes,

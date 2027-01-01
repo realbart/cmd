@@ -433,6 +433,33 @@ fn prompt_alt_f7_clears_history_and_alt_f10_clears_macros() {
 }
 
 #[test]
+fn dir_p_pauses_on_a_terminal_and_continues_after_enter() {
+    let directory = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("dir-paging");
+    let _ = fs::remove_dir_all(&directory);
+    fs::create_dir_all(&directory).unwrap();
+    for index in 0..8 {
+        fs::write(directory.join(format!("file-{index}")), b"x").unwrap();
+    }
+    let mut terminal = Terminal::open();
+    terminal.set_size(3, 80);
+    let mut command = prompting_bat();
+    command.current_dir(directory);
+    let mut process = terminal.start(command);
+    terminal.expect("PROMPT> ");
+    terminal.type_keys("dir /b /p\r");
+    terminal.expect("Press any key to continue . . .");
+    terminal.type_keys("\r");
+    terminal.expect("Press any key to continue . . .");
+    terminal.type_keys("\r");
+    terminal.expect("Press any key to continue . . .");
+    terminal.type_keys("\r");
+    terminal.expect("file-7");
+    terminal.expect("PROMPT> ");
+    terminal.type_keys("exit\r");
+    assert_eq!(process.exit_code(), Some(0));
+}
+
+#[test]
 fn prompt_history_does_not_cross_into_a_new_window() {
     let home = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("prompt-persistent-home");
     let _ = fs::remove_dir_all(&home);

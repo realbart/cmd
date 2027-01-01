@@ -9,9 +9,9 @@ use std::io;
 
 const SYNTAX_ERROR: &str = "The syntax of the command is incorrect.";
 
-pub(super) const HELP_TEXT: &[u8] = b"DEL [/F] [/P] [/Q] file [...]\n\
-DEL [/F] [/P] [/Q] [/S] pattern [...]\n\
-ERASE [/F] [/P] [/Q] [/S] pattern [...]\n\
+pub(super) const HELP_TEXT: &[u8] = b"DEL [/F] [/P] [/Q] [/A[:H|-H]] file [...]\n\
+DEL [/F] [/P] [/Q] [/A[:H|-H]] [/S] pattern [...]\n\
+ERASE [/F] [/P] [/Q] [/A[:H|-H]] [/S] pattern [...]\n\
 \n\
 Deletes one regular file or all regular-file matches of one pattern.\n\
 \n\
@@ -21,6 +21,7 @@ Deletes one regular file or all regular-file matches of one pattern.\n\
   /P       Ask for confirmation before each selected regular file.\n\
   /Q       Quiet mode; the implemented subset is already non-interactive.\n\
   /S       Apply pattern in visible subdirectories without following symlinks.\n\
+  /A       Include hidden matches; /A:H selects hidden, /A:-H visible.\n\
 \n\
 Deletion is silent and case-insensitive. Matching symlink entries are removed\n\
 without following them; directories are skipped.\n\
@@ -45,6 +46,7 @@ pub fn run(session: &mut Session, rest: &[u8]) -> io::Result<()> {
     let mut recursive = false;
     let mut prompt = false;
     let mut quiet = false;
+    let mut attributes: Option<Option<bool>> = Some(Some(false));
     for operand in operands {
         if operand.eq_ignore_ascii_case(b"/F") {
             continue;
@@ -53,6 +55,15 @@ pub fn run(session: &mut Session, rest: &[u8]) -> io::Result<()> {
             continue;
         } else if operand.eq_ignore_ascii_case(b"/Q") {
             quiet = true;
+            continue;
+        } else if operand.eq_ignore_ascii_case(b"/A") {
+            attributes = None;
+            continue;
+        } else if operand.eq_ignore_ascii_case(b"/A:H") {
+            attributes = Some(Some(true));
+            continue;
+        } else if operand.eq_ignore_ascii_case(b"/A:-H") {
+            attributes = Some(Some(false));
             continue;
         } else if operand.eq_ignore_ascii_case(b"/S") {
             recursive = true;
@@ -79,11 +90,11 @@ pub fn run(session: &mut Session, rest: &[u8]) -> io::Result<()> {
             }
         };
         if recursive {
-            delete_recursive(session, &typed, prompt)?;
+            delete_recursive(session, &typed, prompt, attributes)?;
         } else if typed.contains(['*', '?']) {
-            delete_pattern(session, &typed, prompt)?;
+            delete_pattern(session, &typed, prompt, attributes)?;
         } else {
-            delete_file(session, &typed, prompt, !quiet)?;
+            delete_file(session, &typed, prompt, !quiet, attributes)?;
         }
         if session.status() != 0 {
             return Ok(());
@@ -97,6 +108,7 @@ fn delete_file(
     typed: &str,
     prompt: bool,
     confirm_directory: bool,
+    attributes: Option<Option<bool>>,
 ) -> io::Result<()> {
     let native = match session.drives.native(typed) {
         Ok(native) => native,
@@ -113,7 +125,7 @@ fn delete_file(
         }
     };
     if metadata.is_dir() {
-        return delete_directory(session, typed, prompt, confirm_directory);
+        return delete_directory(session, typed, prompt, confirm_directory, attributes);
     }
     if !metadata.is_file() && !metadata.file_type().is_symlink() {
         session.fail(&PathError::NoSuchPath.to_string());
@@ -139,6 +151,7 @@ fn delete_directory(
     typed: &str,
     prompt_each: bool,
     confirm_directory: bool,
+    attributes: Option<Option<bool>>,
 ) -> io::Result<()> {
     let shown = match session.drives.shown(typed) {
         Ok(shown) => shown,
@@ -155,16 +168,19 @@ fn delete_directory(
     {
         return Ok(());
     }
-    let entries = match session.drives.entries(typed) {
+    let entries = match session.entries(typed) {
         Ok(entries) => entries,
         Err(error) => {
-            session.fail(&path_error(error));
+            session.fail(&error);
             return Ok(());
         }
     };
     let mut files = entries
         .into_iter()
-        .filter(|entry| entry.file_type.is_file() || entry.file_type.is_symlink())
+        .filter(|entry| {
+            (entry.file_type.is_file() || entry.file_type.is_symlink())
+                && attribute_selected(entry.hidden, attributes)
+        })
         .collect::<Vec<_>>();
     files.sort_by_key(|entry| fold(entry.name.as_bytes()));
     for entry in files {
@@ -179,21 +195,27 @@ fn delete_directory(
     Ok(())
 }
 
-fn delete_pattern(session: &mut Session, typed: &str, prompt: bool) -> io::Result<()> {
+fn delete_pattern(
+    session: &mut Session,
+    typed: &str,
+    prompt: bool,
+    attributes: Option<Option<bool>>,
+) -> io::Result<()> {
     let Some((directory, pattern)) = split_pattern(typed) else {
         session.fail(SYNTAX_ERROR);
         return Ok(());
     };
-    let entries = match session.drives.entries(directory) {
+    let entries = match session.entries(directory) {
         Ok(entries) => entries,
         Err(error) => {
-            session.fail(&path_error(error));
+            session.fail(&error);
             return Ok(());
         }
     };
     let mut files = Vec::new();
     for entry in entries {
         if (entry.file_type.is_file() || entry.file_type.is_symlink())
+            && attribute_selected(entry.hidden, attributes)
             && wildcard_matches(pattern, &entry.name)
         {
             files.push((entry.name, entry.path));
@@ -213,12 +235,17 @@ fn delete_pattern(session: &mut Session, typed: &str, prompt: bool) -> io::Resul
     Ok(())
 }
 
-fn delete_recursive(session: &mut Session, typed: &str, prompt: bool) -> io::Result<()> {
+fn delete_recursive(
+    session: &mut Session,
+    typed: &str,
+    prompt: bool,
+    attributes: Option<Option<bool>>,
+) -> io::Result<()> {
     let Some((directory, pattern)) = split_pattern_or_name(typed) else {
         session.fail(SYNTAX_ERROR);
         return Ok(());
     };
-    delete_recursive_in(session, directory, pattern, prompt)?;
+    delete_recursive_in(session, directory, pattern, prompt, attributes)?;
     session.set_status(0);
     Ok(())
 }
@@ -228,16 +255,18 @@ fn delete_recursive_in(
     directory: &str,
     pattern: &str,
     prompt: bool,
+    attributes: Option<Option<bool>>,
 ) -> io::Result<()> {
-    let entries = match session.drives.entries(directory) {
+    let entries = match session.entries(directory) {
         Ok(entries) => entries,
         Err(error) => {
-            session.fail(&path_error(error));
+            session.fail(&error);
             return Ok(());
         }
     };
     for entry in entries.iter() {
         if (entry.file_type.is_file() || entry.file_type.is_symlink())
+            && attribute_selected(entry.hidden, attributes)
             && wildcard_matches(pattern, &entry.name)
         {
             if prompt && !confirm_file(session, &entry.name)? {
@@ -256,10 +285,17 @@ fn delete_recursive_in(
             } else {
                 format!("{directory}\\{}", entry.name)
             };
-            delete_recursive_in(session, &child, pattern, prompt)?;
+            delete_recursive_in(session, &child, pattern, prompt, attributes)?;
         }
     }
     Ok(())
+}
+
+fn attribute_selected(hidden: bool, selection: Option<Option<bool>>) -> bool {
+    match selection {
+        None | Some(None) => true,
+        Some(Some(wanted)) => hidden == wanted,
+    }
 }
 
 fn confirm_file(session: &Session, name: &str) -> io::Result<bool> {

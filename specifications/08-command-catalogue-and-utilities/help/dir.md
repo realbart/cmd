@@ -77,9 +77,8 @@ DIR /S /O:N
   form on the measured Windows 11 profile: date/time, type or size, optional
   owner/short-name fields and the long name. The initial implementation prints
   only a modified timestamp, a 17-column `<DIR>`/byte-size field and the name.
-- `/P` records that output should pause page by page. Until the shared terminal
-  paging service exists, redirected output and current presentation bytes are
-  unchanged; interactive paging remains explicitly unavailable.
+- `/P` pauses rendered output page by page on a terminal. Redirected output is
+  byte-identical to the non-paged route.
 - `/Q` records that the owner should be shown. Until owner metadata and culture
   rendering exist, current name output is unchanged.
 - `/R` records that alternate data streams should be displayed. Until stream
@@ -136,8 +135,7 @@ DIR /S /O:N
   - file and directory counts;
   - total file bytes and free bytes;
   - locale-aware date/time and number grouping.
-- Wide-format headers and summaries, plus terminal-width selection and paging.
-- Wide-format headers and summaries, plus paging.
+- Wide-format headers and summaries.
 - Detailed recursive headers, remaining attributes, ownership, short names and
   alternate streams.
 - Multiple patterns, path patterns spanning directories, exact Windows

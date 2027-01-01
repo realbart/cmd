@@ -325,6 +325,16 @@ pub fn terminal_width() -> Option<usize> {
     (result == 0 && size.ws_col != 0).then_some(usize::from(size.ws_col))
 }
 
+/// The rows attached to standard output; `None` for redirected output.
+pub fn terminal_height() -> Option<usize> {
+    if !io::stdout().is_terminal() {
+        return None;
+    }
+    let mut size: libc::winsize = unsafe { std::mem::zeroed() };
+    let result = unsafe { libc::ioctl(libc::STDOUT_FILENO, libc::TIOCGWINSZ, &mut size) };
+    (result == 0 && size.ws_row != 0).then_some(usize::from(size.ws_row))
+}
+
 /// Bytes available to this unprivileged process on the filesystem containing path.
 pub fn available_bytes(path: &std::path::Path) -> io::Result<u64> {
     let path = CString::new(path.as_os_str().as_bytes())

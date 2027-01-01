@@ -6,8 +6,8 @@
 mod module_interface;
 
 use module_interface::{
-    ModuleContext, ENTRY_DIRECTORY, ENTRY_DIRECTORY_SYMLINK, FILESYSTEM_INTERFACE_VERSION,
-    INTERFACE_VERSION, TREE_MARKER,
+    ModuleContext, ENTRY_DIRECTORY, ENTRY_DIRECTORY_SYMLINK, ENTRY_HIDDEN,
+    FILESYSTEM_INTERFACE_VERSION, INTERFACE_VERSION, TREE_MARKER,
 };
 use std::ffi::{c_void, CStr};
 
@@ -31,6 +31,7 @@ struct Tree {
 struct Entry {
     name: String,
     kind: u32,
+    hidden: bool,
 }
 
 struct Style {
@@ -135,7 +136,8 @@ unsafe extern "C" fn collect_entry(
     };
     entries.push(Entry {
         name: name.to_owned(),
-        kind,
+        kind: kind & !ENTRY_HIDDEN,
+        hidden: kind & ENTRY_HIDDEN != 0,
     });
     0
 }
@@ -193,15 +195,14 @@ unsafe fn walk(
     let directories: Vec<_> = entries
         .iter()
         .filter(|entry| {
-            matches!(entry.kind, ENTRY_DIRECTORY | ENTRY_DIRECTORY_SYMLINK)
-                && !entry.name.starts_with('.')
+            matches!(entry.kind, ENTRY_DIRECTORY | ENTRY_DIRECTORY_SYMLINK) && !entry.hidden
         })
         .collect();
     let style = style(tree);
     if tree.files {
         let files: Vec<_> = entries
             .iter()
-            .filter(|entry| entry.kind != ENTRY_DIRECTORY && !entry.name.starts_with('.'))
+            .filter(|entry| entry.kind != ENTRY_DIRECTORY && !entry.hidden)
             .collect();
         for entry in &files {
             let file_indent = if directories.is_empty() {

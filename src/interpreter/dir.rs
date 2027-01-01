@@ -124,10 +124,10 @@ pub fn run(session: &mut Session, rest: &[u8]) -> io::Result<()> {
                     return Ok(None);
                 }
             };
-            let found = match session.drives.entries(directory) {
+            let found = match session.entries(directory) {
                 Ok(entries) => entries,
                 Err(error) => {
-                    session.fail(&path_error(error));
+                    session.fail(&error);
                     return Ok(None);
                 }
             };
@@ -142,7 +142,7 @@ pub fn run(session: &mut Session, rest: &[u8]) -> io::Result<()> {
                 .filter(|entry| {
                     attributes_match(
                         options.attributes.as_deref(),
-                        entry.name.starts_with('.'),
+                        entry.hidden,
                         entry.file_type.is_dir(),
                         entry.file_type.is_symlink(),
                     ) && wildcard_matches(pattern, &entry.name)
@@ -186,10 +186,10 @@ pub fn run(session: &mut Session, rest: &[u8]) -> io::Result<()> {
         }
         return Ok(());
     }
-    let found = match session.drives.entries(directory) {
+    let found = match session.entries(directory) {
         Ok(entries) => entries,
         Err(error) => {
-            session.fail(&path_error(error));
+            session.fail(&error);
             return Ok(());
         }
     };
@@ -200,7 +200,7 @@ pub fn run(session: &mut Session, rest: &[u8]) -> io::Result<()> {
         let name = entry.name;
         if attributes_match(
             options.attributes.as_deref(),
-            name.starts_with('.'),
+            entry.hidden,
             entry.file_type.is_dir(),
             entry.file_type.is_symlink(),
         ) && wildcard_matches(pattern, &name)
@@ -251,7 +251,35 @@ pub fn run(session: &mut Session, rest: &[u8]) -> io::Result<()> {
         Vec::new()
     };
     session.set_status(0);
-    session.print(&output)
+    print_paged(session, &output, options.pause)
+}
+
+fn print_paged(session: &Session, output: &[u8], pause: bool) -> io::Result<()> {
+    let Some(rows) = pause.then(platform::terminal_height).flatten() else {
+        return session.print(output);
+    };
+    let page_rows = rows.saturating_sub(1).max(1);
+    let mut start = 0;
+    while start < output.len() {
+        let mut end = start;
+        for _ in 0..page_rows {
+            let Some(newline) = output[end..].iter().position(|byte| *byte == b'\n') else {
+                end = output.len();
+                break;
+            };
+            end += newline + 1;
+            if end >= output.len() {
+                break;
+            }
+        }
+        session.print(&output[start..end])?;
+        if end < output.len() {
+            super::input::wait(session, b"Press any key to continue . . .")?;
+            session.print(b"\n")?;
+        }
+        start = end;
+    }
+    Ok(())
 }
 
 fn parse_options(session: &mut Session, argument: &[u8]) -> Option<DirOptions> {
@@ -410,7 +438,7 @@ fn recursive_bare(
             return Ok(None);
         }
     };
-    let mut entries = match session.drives.entries(directory) {
+    let mut entries = match session.entries(directory) {
         Ok(entries) => entries,
         Err(error) => {
             session.fail(&error.to_string());
@@ -421,7 +449,7 @@ fn recursive_bare(
     let mut output = Vec::new();
     let mut directories = Vec::new();
     for entry in entries {
-        let hidden = entry.name.starts_with('.');
+        let hidden = entry.hidden;
         if attributes_match(
             attributes,
             hidden,

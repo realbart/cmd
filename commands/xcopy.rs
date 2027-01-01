@@ -6,8 +6,8 @@
 mod module_interface;
 
 use module_interface::{
-    ModuleContext, ENTRY_DIRECTORY, ENTRY_FILE, FILESYSTEM_INTERFACE_VERSION, INTERFACE_VERSION,
-    XCOPY_MARKER,
+    ModuleContext, ENTRY_DIRECTORY, ENTRY_FILE, ENTRY_HIDDEN, FILESYSTEM_INTERFACE_VERSION,
+    INTERFACE_VERSION, XCOPY_MARKER,
 };
 use std::collections::BTreeSet;
 use std::ffi::{c_void, CStr};
@@ -54,6 +54,7 @@ struct Options {
 struct Entry {
     name: String,
     kind: u32,
+    hidden: bool,
 }
 
 unsafe extern "C" fn collect_text(state: *mut c_void, bytes: *const u8, length: usize) -> i32 {
@@ -84,7 +85,8 @@ unsafe extern "C" fn collect_entry(
     };
     entries.push(Entry {
         name: name.to_owned(),
-        kind,
+        kind: kind & !ENTRY_HIDDEN,
+        hidden: kind & ENTRY_HIDDEN != 0,
     });
     0
 }
@@ -230,7 +232,7 @@ unsafe fn copy_pattern(
     };
     entries.sort_by_key(|entry| entry.name.to_ascii_lowercase());
     for entry in entries {
-        if (!options.hidden && entry.name.starts_with('.'))
+        if (!options.hidden && entry.hidden)
             || entry.kind != ENTRY_FILE
             || !wildcard_matches(pattern, &entry.name)
         {
@@ -378,7 +380,7 @@ unsafe fn copy_tree(
         BTreeSet::new()
     };
     for entry in &entries {
-        if (!options.hidden && entry.name.starts_with('.')) || entry.kind != ENTRY_FILE {
+        if (!options.hidden && entry.hidden) || entry.kind != ENTRY_FILE {
             continue;
         }
         let source_file = child(source, &entry.name);
@@ -414,7 +416,7 @@ unsafe fn copy_tree(
     }
     if options.recursive || options.empty {
         for entry in entries {
-            if (!options.hidden && entry.name.starts_with('.')) || entry.kind != ENTRY_DIRECTORY {
+            if (!options.hidden && entry.hidden) || entry.kind != ENTRY_DIRECTORY {
                 continue;
             }
             let source_directory = child(source, &entry.name);

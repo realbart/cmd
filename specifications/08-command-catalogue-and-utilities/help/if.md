@@ -47,7 +47,8 @@ and labels unsupported syntax.
 - Exact malformed-syntax and `IF /?` stream/error-level behavior.
 - `EXIST` accepts one `*`/`?` filename pattern and is true when any visible
   entry matches. Device/path rules beyond mapped paths remain open.
-- Numeric overflow and overflow fallback behavior.
+- Values outside i128 are not numeric operands and therefore use byte-string
+  comparison; no 32-bit wrap is invented.
 - Extension enable/disable integration; the current extension version is fixed.
 - Reference-backed tests for every implemented condition and profile difference.
 
