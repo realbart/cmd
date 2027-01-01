@@ -14,3 +14,6 @@ for native Linux, Windows and macOS execution.
 - [Terminal test programs](05-terminal-test-programs.md)
 - [DOS reference testing](06-dos-reference-testing.md)
 - [Unattended agent workflow](07-unattended-agent-workflow.md)
+
+The current ordered tasks for the unattended workflow are in
+[its task list](07-unattended-agent-workflow-tasks.md).

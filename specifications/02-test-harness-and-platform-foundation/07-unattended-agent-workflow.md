@@ -1,4 +1,4 @@
-# Unattended implementation workflow
+# 2.7 Unattended implementation workflow
 
 ## Goal
 
@@ -11,24 +11,26 @@ or create Windows/macOS machines by itself.
 
 ## Workflow contract
 
-1. Before implementation, establish dependencies across the existing
-   testable steps, prerequisite platform access, the selected Rust design and
-   reference evidence. Use small independently verifiable increments rather
-   than assuming the directory order is a complete dependency graph.
-2. Persist state in [PROGRESS.md](../../PROGRESS.md): step ID,
-   dependencies, status, changes, exact verification commands, platform,
-   results, artifacts, open decisions and next action. Checkpoint before
-   expensive operations and after every completed step. A resumed agent
-   inspects    actual files and evidence; it does not trust a status flag alone.
-   Record the selected step as in progress, with its specification and
-   planned checks, before modifying other project files.
-3. Start each step in a new agent session with a clean context window. Read
-   the durable progress and relevant evidence, then implement exactly one
-   ready step. Encode each of its acceptance criteria as a
+1. Before implementation, record ordered tasks and cross-feature prerequisite
+   subtasks in their owning features as described in
+   [task organization](../03-testable-steps.md). Establish platform access,
+   design and reference evidence for each small increment.
+2. Keep [PROGRESS.md](../../PROGRESS.md) as a short bookmark for the active
+   task, its status, attempts, blockers and next action. Persist the task's
+   dependencies, exact verification commands, platform, results, artifacts
+   and decisions in its feature specification or linked task file.
+   Checkpoint before expensive operations and after every completed step.
+   A resumed agent inspects actual files and evidence, not just status flags.
+   Record the selected step and planned checks before modifying other files.
+3. At the start of each step, read the durable bookmark and relevant feature
+   evidence, then implement exactly one ready step. The next step may run in
+   the same session or a new one; do not rely on conversation context as the
+   only handoff. Encode each of its acceptance criteria as a
    reproducible bounded test or explicit evidence check before marking it
    complete. Run those checks and the relevant regression tests after every
    step, then continue automatically on success. Run affected integration
    tests; reference-machine tests are deferred for the current phase.
+   Every regression test has a reusable project-owned script entry point.
    Every test, operation that may block,
    readiness check and cleanup has an explicit deadline. For hard deadlines
    run tests in disposable isolated processes and terminate only their
@@ -90,5 +92,6 @@ including its maximum of three implementation attempts per item.
   does not produce a false pass and does not prevent independent work.
 - A multi-step dry run advances through at least three dependent steps with
   no routine prompt, records tests and artifacts, and reports final state.
-- The dry run starts each step with a new agent session, without resuming
-  the preceding conversation. A missing or invalid handoff stops the loop.
+- A separate restart test resumes at least one step in a new session using
+  only the durable handoff and evidence. A missing or invalid handoff stops
+  the loop safely.

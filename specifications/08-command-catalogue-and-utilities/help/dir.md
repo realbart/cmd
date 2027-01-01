@@ -48,6 +48,9 @@ DIR /S /O:N
 
 ## Compatibility and tests
 
+See [test findings](dir-test-findings.md) for the open isolated-container
+failure in the recursive detailed-listing regression.
+
 ## Implemented subset
 
 - Plain `DIR` selects the detailed long-list renderer.

@@ -2,6 +2,8 @@ Work on the bat project described in specifications/. Use your actual tools
 to read and modify files and run commands. Do not merely describe, simulate,
 or print a tool call: invoke the tool and inspect its result. Do not claim a
 file was changed or a check was run unless the tool result confirms it.
+Use the current assistant session; do not start a local model or the old
+AI-setup unless the user explicitly requests it.
 
 Work in this order:
 - First finish removing the daemon design: read specifications/00-history.md
@@ -51,32 +53,43 @@ Record behavior taken from wine or another external source:
   see the test fail, then correct the code.
 
 At the start of each iteration:
-1. Read PROGRESS.md in the repository root. Inspect the relevant specifications, actual
-   files, and recorded evidence; do not trust status labels alone. Determine
-   whether a step is unfinished. If so, resume that step safely. Otherwise,
-   select exactly one first ready, small step based on its dependencies. Do
-   not assume directory order is a dependency graph.
-2. Before modifying implementation or test files, update PROGRESS.md with the
-   selected specification path, status "in progress", planned regression and
-   acceptance checks, and next action. Preserve the history of previous steps.
+1. Read the short PROGRESS.md bookmark and the current feature's ordered
+   tasks. Inspect the relevant specifications, actual files and evidence; do
+   not trust status labels alone or load unrelated feature history. Resume
+   unfinished work safely, or select one ready small step. Record any
+   cross-feature prerequisite under the feature that must be completed first.
+2. Before modifying implementation or test files, record the selected step,
+   status "in progress", planned regression and acceptance checks, and next
+   action in its feature or linked task file. Update PROGRESS.md with the
+   current task and active status, attempts or blockers. Preserve existing
+   work and evidence.
 3. Run the relevant existing regression tests using their bounded test runner
-   to establish the current state. Record exact commands and results. If a
-   regression fails, investigate whether it is part of the selected step;
-   do not hide or weaken it.
+   to establish the current state. Record exact script commands and results
+   in the feature or linked task file. If a regression fails, investigate
+   whether it is part of the selected step; do not hide or weaken it.
 4. Read the selected specification and implement exactly that one step in this
    iteration. Add or update a focused test first to capture the required
    behavior. Run it and verify that it fails for the expected reason before
    changing implementation code. Then make the smallest suitable fix and run
    the focused test plus relevant regressions.
 5. Allow at most three implementation/fix attempts for the selected step,
-   running the relevant bounded tests after each attempt. If it still fails
-   or cannot be tested safely, record the blocker and evidence in PROGRESS.md;
-   never claim success or proceed to another step in this iteration.
-6. Update PROGRESS.md with the final status, changes, exact test commands and
-   outcomes, platform/dependency limitations, and the next action or evidence
-   needed to resume. Stop after this one step. The next iteration starts with
-   a fresh session and uses PROGRESS.md and the repository as its handoff; do
-   not rely on this conversation's context.
+   running the relevant bounded tests after each attempt. If testing is unsafe,
+   record the blocker and evidence; if attempts are exhausted, record failure
+   as required by the command-flag workflow. Never claim success or retry a
+   failed item automatically.
+6. Record the final status, changes, exact script commands and outcomes,
+   platform limitations and next action in the feature or linked task file.
+   Record test findings separately in a feature-local file and link open
+   findings from TEST-FINDINGS.md for later triage.
+   Keep PROGRESS.md a short bookmark for the current task and active status,
+   attempts or blockers. Persist enough evidence to resume without relying
+   on this conversation.
+7. Begin the next iteration immediately in this session when possible,
+   rereading the bookmark and relevant feature. An available runner may hand
+   off to another session or agent. Continue independent ready work after a
+   blocker; if none is ready, or execution cannot continue safely, stop and
+   report the blockers. Do not claim that a prompt alone provides unattended
+   execution or automatic restart.
 
 Code quality, for every step that touches code:
 - After the tests pass, review your own change as a senior Rust developer and
@@ -97,24 +110,15 @@ Code quality, for every step that touches code:
 - Never ignore an error without saying why it is safe.
 - Run formatter and linter checks when the test runner includes them.
 
-Record new behavioral checks as repeatable test code or a test script, not
-one-off manual test commands. Prefer extending existing tests and reusing an
-existing test runner such as scripts/test-focused.sh. Run the same recorded
-runner before and after the fix when it covers the required checks. A new
-test or runner may require one approval; do not generate near-identical
-commands merely to run variants. Do not bypass required approvals.
+Record new behavioral checks in the project as repeatable test code with a
+bounded script entry point, not one-off manual test commands. Prefer extending
+existing tests and reusing an existing test runner such as
+scripts/test-focused.sh. Run the same recorded runner before and after the fix
+when it covers the required checks. A new test or runner may require one
+approval; do not generate near-identical commands merely to run variants. Do
+not bypass required approvals.
 
 Every test and potentially blocking operation needs a timeout; put test
 timeouts in the test or runner so they are retained for future regressions.
 Do not weaken tests or invent passing results. Record missing platforms and
 dependencies.
-
-This container has no external network unless a command shows otherwise. Use
-available documentation to resolve ambiguities. Apart from the local DOSBox
-and Wine above, do not require or run an emulator or reference VM.
-Record a blocker if required evidence is unavailable. Do not attempt to
-provision hosts, obtain credentials, publish, push, or commit. Do not modify
-AI-setup or security controls as part of bat product implementation. Do not
-delete unrelated files. Record unavailable dependencies and decisions as
-blockers. When no eligible work remains, record that fact and the evidence
-needed before work can resume.

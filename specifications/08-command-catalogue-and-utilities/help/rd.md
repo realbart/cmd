@@ -22,6 +22,8 @@ RMDIR [drive:]path [...]
 
 - `RD /S` without `/Q` asks once per directory operand before removal. `Y` or
   `YES` confirms; another answer or EOF preserves the tree.
+- A negative or EOF answer preserves that operand and processing continues with
+  later operands; if any operand is preserved, the command status is 1.
 - Exact non-empty/current-directory error text.
 - Extension toggling.
 

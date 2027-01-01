@@ -118,7 +118,7 @@ pub fn read_line(
                 if second == b'O' {
                     match read_sequence_byte(input)? {
                         Some(b'P') => copy_one_template(
-                            &history.lines,
+                            history,
                             &mut line,
                             &mut cursor,
                             session.doskey_insert_mode(),
@@ -156,7 +156,7 @@ pub fn read_line(
                     b'D' if parameters == b"1;5" => cursor = word_left(&line, cursor),
                     b'C' => {
                         copy_one_template(
-                            &history.lines,
+                            history,
                             &mut line,
                             &mut cursor,
                             session.doskey_insert_mode(),
@@ -456,13 +456,15 @@ fn render_history_menu(session: &Session, history: &History) -> io::Result<()> {
     }
     session.print(b"\r\n")?;
     for (index, entry) in history.lines.iter().enumerate() {
-        let marker = if history.index == Some(index) {
-            " \u{25b8}"
+        if history.index == Some(index) {
+            session.print(b"\x1b[35;47m")?;
+            session.print(format!(" \u{25b8}{index:>2}: ").as_bytes())?;
+            session.print(entry)?;
+            session.print(b"\x1b[0m")?;
         } else {
-            "  "
-        };
-        session.print(format!("{marker}{index:>2}: ").as_bytes())?;
-        session.print(entry)?;
+            session.print(format!("  {index:>2}: ").as_bytes())?;
+            session.print(entry)?;
+        }
         session.print(b"\r\n")?;
     }
     Ok(())
@@ -476,6 +478,14 @@ fn clear_history_menu(session: &Session, history: &History, selected: &[u8]) -> 
     redraw(session, selected)
 }
 
+fn template(history: &History) -> Option<&[u8]> {
+    history
+        .index
+        .and_then(|index| history.lines.get(index))
+        .or_else(|| history.lines.last())
+        .map(Vec::as_slice)
+}
+
 fn copy_template(
     session: &Session,
     input: &mut impl Read,
@@ -483,7 +493,7 @@ fn copy_template(
     line: &mut Vec<u8>,
     cursor: &mut usize,
 ) -> io::Result<()> {
-    let Some(template) = history.lines.last() else {
+    let Some(template) = template(history) else {
         return Ok(());
     };
     session.print(b"\r\nEnter char to copy up to: ")?;
@@ -500,17 +510,20 @@ fn copy_template(
     Ok(())
 }
 
-fn copy_one_template(lines: &[Vec<u8>], line: &mut Vec<u8>, cursor: &mut usize, insert: bool) {
-    let Some(template) = lines.last() else {
+fn copy_one_template(history: &History, line: &mut Vec<u8>, cursor: &mut usize, insert: bool) {
+    if *cursor < line.len() {
+        *cursor += 1;
         return;
-    };
-    if let Some(&byte) = template.get(*cursor) {
-        insert_byte(byte, line, cursor, insert);
+    }
+    if let Some(template) = template(history) {
+        if let Some(&byte) = template.get(*cursor) {
+            insert_byte(byte, line, cursor, insert);
+        }
     }
 }
 
 fn copy_template_remainder(history: &History, line: &mut Vec<u8>, cursor: &mut usize) {
-    let Some(template) = history.lines.last() else {
+    let Some(template) = template(history) else {
         return;
     };
     let start = (*cursor).min(template.len());
@@ -520,10 +533,11 @@ fn copy_template_remainder(history: &History, line: &mut Vec<u8>, cursor: &mut u
 }
 
 fn copy_whole_template(history: &History, line: &mut Vec<u8>, cursor: &mut usize) {
-    let Some(template) = history.lines.last() else {
+    let Some(template) = template(history) else {
         return;
     };
-    line.clone_from(template);
+    line.clear();
+    line.extend_from_slice(template);
     *cursor = line.len();
 }
 

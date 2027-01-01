@@ -229,6 +229,7 @@ fn prompt_f7_lists_history_and_moves_its_selection() {
     terminal.expect("PROMPT> ");
     terminal.type_keys("\x1b[18~");
     terminal.expect("  0: echo FIRST-^ENTRY");
+    terminal.expect("\x1b[35;47m");
     terminal.expect(" \u{25b8} 1: echo SECOND-^ENTRY");
     terminal.type_keys("\x1b[A\r");
     terminal.expect(" \u{25b8} 0: echo FIRST-^ENTRY");
@@ -581,6 +582,34 @@ fn prompt_cursor_keys_edit_the_recalled_command_before_execution() {
 }
 
 #[test]
+fn prompt_right_moves_without_editing_then_restores_recalled_template() {
+    let home =
+        std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("prompt-right-recalled-template");
+    let _ = fs::remove_dir_all(&home);
+    fs::create_dir_all(&home).unwrap();
+    let mut terminal = Terminal::open();
+    let mut command = prompting_bat();
+    command.env("HOME", &home);
+    let mut process = terminal.start(command);
+    terminal.expect("PROMPT> ");
+    terminal.type_keys("echo\r");
+    terminal.expect("PROMPT> ");
+    terminal.type_keys("dir\r");
+    terminal.expect("PROMPT> ");
+    terminal.type_keys("\x1b[A\x1b[A\x1b[D\x1b[C");
+    terminal.expect("echo");
+    terminal.type_keys("\x7f\x7f\x7f\x7f");
+    terminal.expect("PROMPT> ");
+    terminal.type_keys("\x1b[C");
+    terminal.expect("e");
+    terminal.type_keys("\x1b[C");
+    terminal.expect("ec");
+    terminal.type_keys("\x7f\x7f");
+    terminal.type_keys("exit\r");
+    assert_eq!(process.exit_code(), Some(0));
+}
+
+#[test]
 fn prompt_history_is_in_memory_even_with_an_unusable_home() {
     let home = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("prompt-home-file");
     let _ = fs::remove_file(&home);
@@ -867,6 +896,47 @@ fn quiet_session_shows_no_prompt_until_echo_is_switched_on() {
     terminal.expect("PROMPT> ");
     terminal.type_keys("exit 2\r");
     assert_eq!(process.exit_code(), Some(2));
+}
+
+#[test]
+fn interactive_bash_restores_terminal() {
+    struct TestHome(std::path::PathBuf);
+    impl Drop for TestHome {
+        fn drop(&mut self) {
+            if let Err(error) = fs::remove_dir_all(&self.0) {
+                eprintln!("failed to remove {}: {error}", self.0.display());
+                if !std::thread::panicking() {
+                    panic!("test home cleanup failed");
+                }
+            }
+        }
+    }
+
+    let home_path = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("interactive-bash-home-{}", std::process::id()));
+    fs::create_dir(&home_path).expect("create isolated bash test home");
+    let home = TestHome(home_path);
+    let mut terminal = Terminal::open();
+    let before = terminal.settings();
+    let mut command = prompting_bat();
+    command
+        .env("HOME", &home.0)
+        .env("PS1", "BASH-PTY> ")
+        .env("HISTFILE", "/dev/null")
+        .env("TERM", "dumb")
+        .env_remove("BASH_ENV");
+    let mut process = terminal.start(command);
+
+    terminal.expect("PROMPT> ");
+    terminal.type_keys("bash --noprofile --norc -i\r");
+    terminal.expect("BASH-PTY> ");
+    terminal.type_keys("printf 'BASH-%s\\n' OK\r");
+    terminal.expect("BASH-OK");
+    terminal.type_keys("exit\r");
+    terminal.expect("PROMPT> ");
+    terminal.type_keys("exit\r");
+    assert_eq!(process.exit_code(), Some(0));
+    assert_eq!(terminal.settings(), before);
 }
 
 #[test]

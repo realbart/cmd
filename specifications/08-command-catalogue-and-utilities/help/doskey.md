@@ -37,10 +37,15 @@ line before execution. This preserves canonical terminal ownership and existing
 child-process restoration guarantees.
 
 F7 displays a popup-style numbered session-history list with the newest entry
-selected and `▸` at the selection. Opening it preserves terminal output above
-the current prompt; Up and Down redraw only the already-open picker in place,
-rather than clearing prior output or adding a permanent transcript. Enter
-executes the selected entry.
+selected and `▸` at the selection. The list must appear below the command
+prompt and remain there while the selection moves; the reported placement
+mismatch is still open. Opening it preserves terminal output above the current
+prompt; Up and Down redraw only the already-open picker in place, rather than
+clearing prior output or adding a permanent transcript. Enter executes the
+selected entry.
+The selected F7 row uses magenta text on a white background. It may wrap ANSI
+capabilities or appear differently when the terminal's 35/47 palette colors
+are customized, but the implementation does not change the user's palette.
 F2 displays
 `Enter char to copy up to:`, then copies the previous command up to but not
 including the next typed character from the current cursor position.
@@ -54,6 +59,10 @@ current line. Consequently, after typing `ech`, Right copies the fourth
 template byte; after typing `eX`, Right still copies the third template byte;
 after recalling `dir`, clearing the line, and pressing Right, the copied
 sequence starts at `d`.
+Right Arrow has two cursor behaviors: when the cursor is before the end of
+the current line, Right moves the cursor one byte to the right without
+changing or copying any template character; when the cursor is at the end,
+Right copies the next template character, if any.
 When the insertion position has reached the template length, Right/F1 is a
 no-op; it never falls through to an older or newer history entry.
 
@@ -90,6 +99,30 @@ clears history, and ALT+F10 clears macros. Ctrl+Left/Right moves by word.
 
 Macro import requires one valid `name=text` line per record; an invalid record
 reports an explicit error and no later records are silently accepted.
+
+## Blocked corrections
+
+See the separate [test findings](doskey-test-findings.md) for the user's
+observed F7 mismatch and its evidence.
+
+1. **F7 first-column appearance.** The user-observed Windows appearance has a
+   white first-column background on every history row and a white selected
+   row with purple text. Existing PTY coverage checks the selected-row SGR,
+   but not the first column on unselected rows. Add a red PTY regression for
+   both kinds of row, selection movement and restoration before changing the
+   editor. Other terminal palettes remain unverified.
+2. **F7 placement.** The user reports that the list is above the command
+   prompt; it must be below it. Existing PTY tests check emitted content and
+   scrollback, not the final on-screen position of the prompt and list.
+   Add a separate red real-PTY regression for opening and selection movement.
+3. **Right/F1 verification.** The existing PTY regression may match an earlier
+   redraw and does not adequately prove both keys before end of line. Reopen
+   this as a separate task with an unambiguous regression.
+
+These corrections are blocked until the
+[workflow prerequisites](../../02-test-harness-and-platform-foundation/07-unattended-agent-workflow-tasks.md)
+provide protected tests, durable attempt limits, isolation and safe promotion.
+The relevant editor and test files contain existing uncommitted changes.
 
 ## Next
 

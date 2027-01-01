@@ -55,6 +55,7 @@ pub fn run(session: &mut Session, rest: &[u8]) -> io::Result<()> {
         session.fail("The syntax of the command is incorrect.");
         return Ok(());
     }
+    let mut denied = false;
     for path in paths {
         let path = match paths::without_quotes(&path) {
             Ok(path) => path,
@@ -67,15 +68,19 @@ pub fn run(session: &mut Session, rest: &[u8]) -> io::Result<()> {
             && !quiet
             && !input::confirm(session, format!("Remove {path} (Y/N)? ").as_bytes())?
         {
-            session.set_status(1);
-            session.set_command_succeeded(false);
-            return Ok(());
+            denied = true;
+            continue;
         }
         if !remove_directory(session, &path, recursive) {
             return Ok(());
         }
     }
-    session.set_status(0);
+    if denied {
+        session.set_status(1);
+        session.set_command_succeeded(false);
+    } else {
+        session.set_status(0);
+    }
     Ok(())
 }
 

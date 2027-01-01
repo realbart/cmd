@@ -2329,6 +2329,28 @@ fn xcopy_minus_y_confirms_only_existing_targets() {
 }
 
 #[test]
+fn xcopy_minus_y_detects_case_insensitive_existing_target() {
+    let directory =
+        std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("xcopy-overwrite-case");
+    let _ = fs::remove_dir_all(&directory);
+    fs::create_dir_all(directory.join("source")).unwrap();
+    fs::create_dir_all(directory.join("target")).unwrap();
+    fs::write(directory.join("source/a.txt"), b"new").unwrap();
+    fs::write(directory.join("target/A.TXT"), b"old").unwrap();
+    let mut command = bat(&[]);
+    command.current_dir(&directory).env_remove("PROMPT");
+    let output = run_piped(command, b"xcopy source target /-y /q\nN\n".to_vec());
+    assert!(output.stdout.starts_with(b"Overwrite A:\\"));
+    assert_eq!(fs::read(directory.join("target/A.TXT")).unwrap(), b"old");
+
+    let mut command = bat(&[]);
+    command.current_dir(&directory).env_remove("PROMPT");
+    let output = run_piped(command, b"xcopy source target /y /q\n".to_vec());
+    assert!(!output.stdout.starts_with(b"Overwrite A:\\"));
+    assert_eq!(fs::read(directory.join("target/A.TXT")).unwrap(), b"new");
+}
+
+#[test]
 fn prompt_command_sets_resets_and_documents_the_template() {
     let changed = run_in_directory(
         "prompt-command-changed",
@@ -2717,6 +2739,27 @@ fn rd_s_confirms_before_removing_the_tree() {
     let output = run_piped(command, b"rd /s kept\nY\n".to_vec());
     assert_eq!(output.stdout, b"Remove kept (Y/N)? ");
     assert!(!directory.join("kept").exists());
+}
+
+#[test]
+fn rd_s_confirm_continues_to_multiple_operands() {
+    let directory =
+        std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("rd-confirmation-multiple");
+    let _ = fs::remove_dir_all(&directory);
+    fs::create_dir_all(directory.join("one")).unwrap();
+    fs::create_dir_all(directory.join("two")).unwrap();
+    fs::write(directory.join("one/file"), b"x").unwrap();
+    fs::write(directory.join("two/file"), b"x").unwrap();
+    let mut command = bat(&[]);
+    command.current_dir(&directory).env_remove("PROMPT");
+    let output = run_piped(command, b"rd /s one two\nN\nY\n".to_vec());
+    assert_eq!(
+        output.stdout,
+        b"Remove one (Y/N)? Remove two (Y/N)? "
+    );
+    assert_eq!(output.stderr, "");
+    assert!(directory.join("one").is_dir());
+    assert!(!directory.join("two").exists());
 }
 
 #[test]

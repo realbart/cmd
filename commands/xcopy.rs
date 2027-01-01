@@ -247,7 +247,7 @@ unsafe fn copy_pattern(
             continue;
         }
         if options.confirm_overwrite
-            && existing.contains(entry.name.as_str())
+            && existing.contains(&entry.name.to_ascii_lowercase())
             && confirm_overwrite(context, &target_file) != Some(true)
         {
             continue;
@@ -331,7 +331,7 @@ unsafe fn copy_explicit_file_in(
     }
     if !options.list_only
         && options.confirm_overwrite
-        && existing_files(context, target).contains(name)
+        && existing_files(context, target).contains(&name.to_ascii_lowercase())
         && confirm_overwrite(context, &target_file) != Some(true)
     {
         return true;
@@ -392,7 +392,7 @@ unsafe fn copy_tree(
             continue;
         }
         if options.confirm_overwrite
-            && existing.contains(entry.name.as_str())
+            && existing.contains(&entry.name.to_ascii_lowercase())
             && confirm_overwrite(context, &target_file) != Some(true)
         {
             continue;
@@ -461,7 +461,7 @@ unsafe fn existing_files(context: &ModuleContext, target: &str) -> BTreeSet<Stri
         .unwrap_or_default()
         .into_iter()
         .filter(|entry| entry.kind == ENTRY_FILE)
-        .map(|entry| entry.name)
+        .map(|entry| entry.name.to_ascii_lowercase())
         .collect()
 }
 
