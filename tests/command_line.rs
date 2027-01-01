@@ -33,7 +33,11 @@ fn shape(node: &Node) -> String {
     };
     match node {
         Node::Command(command) => {
-            format!("[{}]{}", text(&command.text), redirections(&command.redirections))
+            format!(
+                "[{}]{}",
+                text(&command.text),
+                redirections(&command.redirections)
+            )
         }
         Node::For {
             variable,
@@ -82,6 +86,72 @@ fn shape(node: &Node) -> String {
                         tokens,
                         text(delimiters).replace(' ', "_"),
                         text(path)
+                    )
+                }
+                ForItems::Command {
+                    command,
+                    tokens,
+                    delimiters,
+                    skip,
+                    eol,
+                } => {
+                    let tokens = match tokens {
+                        ForTokens::All => "*".to_owned(),
+                        ForTokens::Indices(tokens) => tokens
+                            .iter()
+                            .map(usize::to_string)
+                            .collect::<Vec<_>>()
+                            .join(","),
+                    };
+                    let skip = if *skip == 0 {
+                        String::new()
+                    } else {
+                        format!(" skip={skip}")
+                    };
+                    let eol = if *eol == b';' {
+                        String::new()
+                    } else {
+                        format!(" eol={}", char::from(*eol))
+                    };
+                    format!(
+                        "{} [{}] [{}] ['{}']{skip}{eol}",
+                        "/f",
+                        tokens,
+                        text(delimiters).replace(' ', "_"),
+                        text(command)
+                    )
+                }
+                ForItems::String {
+                    text: source,
+                    tokens,
+                    delimiters,
+                    skip,
+                    eol,
+                } => {
+                    let tokens = match tokens {
+                        ForTokens::All => "*".to_owned(),
+                        ForTokens::Indices(tokens) => tokens
+                            .iter()
+                            .map(usize::to_string)
+                            .collect::<Vec<_>>()
+                            .join(","),
+                    };
+                    let skip = if *skip == 0 {
+                        String::new()
+                    } else {
+                        format!(" skip={skip}")
+                    };
+                    let eol = if *eol == b';' {
+                        String::new()
+                    } else {
+                        format!(" eol={}", char::from(*eol))
+                    };
+                    format!(
+                        "{} [{}] [{}] [\"{}\"]{skip}{eol}",
+                        "/f",
+                        tokens,
+                        text(delimiters).replace(' ', "_"),
+                        text(source)
                     )
                 }
             };
@@ -137,7 +207,10 @@ fn shape(node: &Node) -> String {
                 false_branch
             )
         }
-        Node::Group { body, redirections: list } => {
+        Node::Group {
+            body,
+            redirections: list,
+        } => {
             format!("(group {}){}", shape(body), redirections(list))
         }
         Node::Pipe(parts) => joined("|", parts),
@@ -150,13 +223,21 @@ fn shape(node: &Node) -> String {
 fn check(cases: &[(&str, &str)]) {
     for (line, expected) in cases {
         let parsed = parse(line.as_bytes()).unwrap_or_else(|error| panic!("{line:?}: {error}"));
-        assert_eq!(parsed.as_ref().map(shape).unwrap_or_default(), *expected, "{line:?}");
+        assert_eq!(
+            parsed.as_ref().map(shape).unwrap_or_default(),
+            *expected,
+            "{line:?}"
+        );
     }
 }
 
 fn check_error(expected: ParseError, lines: &[&str]) {
     for line in lines {
-        assert_eq!(parse(line.as_bytes()).err().as_ref(), Some(&expected), "{line:?}");
+        assert_eq!(
+            parse(line.as_bytes()).err().as_ref(),
+            Some(&expected),
+            "{line:?}"
+        );
     }
 }
 
@@ -173,7 +254,12 @@ fn operators_bind_from_pipe_to_ampersand() {
 
 #[test]
 fn leading_delimiters_and_empty_lines_are_skipped() {
-    check(&[("", ""), ("  \t ", ""), (" ;,= dir /b", "[dir /b]"), ("a&;b", "(& [a] [b])")]);
+    check(&[
+        ("", ""),
+        ("  \t ", ""),
+        (" ;,= dir /b", "[dir /b]"),
+        ("a&;b", "(& [a] [b])"),
+    ]);
 }
 
 #[test]
@@ -312,6 +398,20 @@ fn if_has_parenthesised_true_and_false_blocks() {
 }
 
 #[test]
+fn if_accepts_an_unparenthesised_body_that_owns_the_rest_of_the_line() {
+    check(&[
+        (
+            "if 1==1 echo yes & echo after",
+            "(if [1 == 1] (& [echo yes ] [echo after]) )",
+        ),
+        (
+            "if exist \"some file\" echo found",
+            "(if [exist \"some file\"] [echo found] )",
+        ),
+    ]);
+}
+
+#[test]
 fn simple_for_has_a_variable_set_and_body() {
     check(&[(
         "for %i in (a,b;c d) do echo %i",
@@ -374,6 +474,14 @@ fn for_f_has_options_and_a_file() {
     check(&[(
         "for /f \"tokens=1,2 delims=,\" %i in (lines.txt) do echo %i %j",
         "(for i /f [1,2] [,] [lines.txt] [echo %i %j])",
+    )]);
+}
+
+#[test]
+fn for_f_has_a_command_source() {
+    check(&[(
+        "for /f \"tokens=1,2\" %i in ('echo hello world') do echo %i %j",
+        "(for i /f [1,2] [_\t] ['echo hello world'] [echo %i %j])",
     )]);
 }
 
@@ -441,7 +549,10 @@ fn malformed_lines_are_refused() {
     check_error(ParseError::Unexpected("("), &["(a) (b)"]);
     check_error(ParseError::Unexpected("text"), &["(a) b"]);
     check_error(ParseError::MissingCommand, &["a |", "a &&", "a || \n"]);
-    check_error(ParseError::MissingTarget, &["a >", "a > & b", "a 2>&x", "(a) <"]);
+    check_error(
+        ParseError::MissingTarget,
+        &["a >", "a > & b", "a 2>&x", "(a) <"],
+    );
 }
 
 #[test]
@@ -465,8 +576,12 @@ fn raw_command_syntax_keeps_escapes_across_redirections_and_pipes() {
     let Some(Node::Pipe(commands)) = parse(input).unwrap() else {
         panic!("not a pipe");
     };
-    let Node::Command(first) = &commands[0] else { panic!("not a command") };
-    let Node::Command(second) = &commands[1] else { panic!("not a command") };
+    let Node::Command(first) = &commands[0] else {
+        panic!("not a command")
+    };
+    let Node::Command(second) = &commands[1] else {
+        panic!("not a command")
+    };
     assert_eq!(first.text, br#"tool a\b "c^\d" > "#);
     assert_eq!(second.text, br"other \x");
     assert_eq!(first.raw_text, br#"tool a^\b "c^\d" ^> "#);

@@ -41,9 +41,31 @@ MOVE /-Y *.log logs\
 
 ## Still open
 
-- `/Y`, `/-Y`, wildcards and overwrite prompts.
-- Directory moves, multiple sources and cross-filesystem copy/remove fallback.
+- `/-Y` asks before replacing an existing regular target; a negative answer
+  leaves source and target unchanged.
+- Multiple explicit sources.
+- Cross-filesystem directory moves first preflight the complete tree and reject
+  symlinks/special entries. They copy regular files through the shared COPY
+  primitive and remove the source only after the full destination tree exists.
+- One source wildcard moves matching files/directories into an existing
+  directory.
+- Same-filesystem symbolic links are moved as link entries, not followed.
+  Product-created link metadata is refreshed after the rename. Cross-filesystem
+  link moves remain open.
+- A wildcard includes symlink entries for same-filesystem moves and never
+  traverses their targets.
 - Exact overwrite, permission and partial-failure behavior.
+
+## Implemented
+
+- `/Y` permits replacing an existing regular target file.
+- One regular directory can be renamed or moved into an existing directory on
+  the same filesystem.
+- One regular file can move across host filesystems. The destination is copied
+  through the shared COPY primitive and the source is removed only after the
+  complete copy succeeds.
+- A directory can move across host filesystems when the full preflight passes.
+  A failure after copying begins reports the partial destination explicitly.
 
 **Acceptance:** Disposable tests cover quoted paths, rename, move into a
 directory, unchanged source on refusal/failure, status and the measured success

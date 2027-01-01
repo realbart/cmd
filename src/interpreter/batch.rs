@@ -9,7 +9,7 @@ use std::io;
 use std::path::Path;
 
 /// Keeps recursion from exhausting the stack.
-const MAX_DEPTH: usize = 100;
+const MAX_DEPTH: usize = 256;
 
 /// A file that is not a native program is a batch file when it is named like one.
 pub fn is_batch_file(file: &Path) -> bool {
@@ -25,8 +25,16 @@ pub fn is_batch_file(file: &Path) -> bool {
 /// Runs `file`, typed as `name` and followed by `tail`, and returns at its end or
 /// at `EXIT /B`.
 pub fn run(session: &mut Session, file: &Path, name: &[u8], tail: &[u8]) {
+    let resolved_zero = session.drives.shown_native(file).map(String::into_bytes);
     match fs::read(file) {
-        Ok(bytes) => run_text(session, without_carriage_returns(&bytes), 0, name, tail),
+        Ok(bytes) => run_text(
+            session,
+            without_carriage_returns(&bytes),
+            0,
+            name,
+            tail,
+            resolved_zero,
+        ),
         Err(error) => session.fail(&error.to_string()),
     }
 }
@@ -38,7 +46,17 @@ pub fn call_label(session: &mut Session, label: &[u8], tail: &[u8]) {
         return session.fail("CALL to a label needs a running batch file.");
     };
     match labels::find(&text, label) {
-        Some(start) => run_text(session, text, start, &[b":", label].concat(), tail),
+        Some(start) => {
+            let resolved_zero = session.arguments.last().and_then(Arguments::resolved_zero);
+            run_text(
+                session,
+                text,
+                start,
+                &[b":", label].concat(),
+                tail,
+                resolved_zero,
+            )
+        }
         None => session.fail(&missing_label(label)),
     }
 }
@@ -51,14 +69,23 @@ fn missing_label(label: &[u8]) -> String {
 }
 
 /// Runs `text` from byte `start` on, as `name` followed by `tail`.
-fn run_text(session: &mut Session, text: Vec<u8>, start: u64, name: &[u8], tail: &[u8]) {
+fn run_text(
+    session: &mut Session,
+    text: Vec<u8>,
+    start: u64,
+    name: &[u8],
+    tail: &[u8],
+    resolved_zero: Option<Vec<u8>>,
+) {
     if session.batch_depth >= MAX_DEPTH {
         return session.fail("The batch files are nested too deep.");
     }
     let mut input = io::Cursor::new(text.clone());
     input.set_position(start);
     session.batch_depth += 1;
-    session.arguments.push(Arguments::parse(name, tail));
+    session
+        .arguments
+        .push(Arguments::parse(name, tail).with_resolved_zero(resolved_zero));
     session.batch_sources.push(text);
     let result = run_lines(session, &mut input);
     session.end_scopes_of_batch();

@@ -6,6 +6,7 @@
 
 mod delayed;
 mod parameters;
+pub(crate) mod path_modifiers;
 mod substitution;
 
 pub use parameters::Arguments;
@@ -28,7 +29,23 @@ pub fn expand(
     variables: &Variables,
     source: Source,
 ) -> Result<Vec<u8>, UnsupportedModifier> {
-    Expander { rest: line, output: Vec::with_capacity(line.len()), variables, source }.run()
+    expand_with_drives(line, variables, source, None)
+}
+
+pub fn expand_with_drives(
+    line: &[u8],
+    variables: &Variables,
+    source: Source,
+    drives: Option<&crate::drives::Drives>,
+) -> Result<Vec<u8>, UnsupportedModifier> {
+    Expander {
+        rest: line,
+        output: Vec::with_capacity(line.len()),
+        variables,
+        source,
+        drives,
+    }
+    .run()
 }
 
 /// Expands `!name!` in a command that is about to run.
@@ -41,6 +58,7 @@ struct Expander<'a> {
     output: Vec<u8>,
     variables: &'a Variables,
     source: Source<'a>,
+    drives: Option<&'a crate::drives::Drives>,
 }
 
 impl Expander<'_> {
@@ -61,7 +79,7 @@ impl Expander<'_> {
                 self.rest = rest;
                 return Ok(());
             }
-            if let Some(rest) = arguments.expand(self.rest, &mut self.output)? {
+            if let Some(rest) = arguments.expand(self.rest, &mut self.output, self.drives)? {
                 self.rest = rest;
                 return Ok(());
             }
@@ -72,7 +90,11 @@ impl Expander<'_> {
 
     /// `%name%` or `%name:...%`.
     fn variable(&mut self) {
-        let Some(end) = self.rest.iter().position(|&byte| byte == b'%' || byte == b':') else {
+        let Some(end) = self
+            .rest
+            .iter()
+            .position(|&byte| byte == b'%' || byte == b':')
+        else {
             return self.unmatched_percent();
         };
         let value = self.variables.get(&self.rest[..end]);

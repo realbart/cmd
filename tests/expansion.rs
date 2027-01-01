@@ -5,17 +5,19 @@ use bat::variables::Variables;
 
 fn variables() -> Variables {
     let mut variables = Variables::default();
-    for (name, value) in [("v", "abcdef"), ("Word", "héllo"), ("self", "%v%"), ("a b", "spaced")] {
+    for (name, value) in [
+        ("v", "abcdef"),
+        ("Word", "héllo"),
+        ("self", "%v%"),
+        ("a b", "spaced"),
+    ] {
         variables.set(name.as_bytes(), value.as_bytes());
     }
     variables
 }
 
 fn arguments() -> Arguments {
-    Arguments {
-        values: ["run.bat", "a", "\"b c\""].iter().map(|value| value.as_bytes().to_vec()).collect(),
-        all: b"a \"b c\",d".to_vec(),
-    }
+    Arguments::parse(b"run.bat", b" a \"b c\",d")
 }
 
 fn check(source: Source, cases: &[(&str, &str)]) {
@@ -78,7 +80,10 @@ fn substrings_count_characters_from_either_end() {
 #[test]
 fn replacements_ignore_case() {
     in_batch(&[
-        ("%V:CD=x% %v:b=% %v:*cd=x% %v:zz=x%", "abxef acdef xef abcdef"),
+        (
+            "%V:CD=x% %v:b=% %v:*cd=x% %v:zz=x%",
+            "abxef acdef xef abcdef",
+        ),
         ("%word:É=e%", "hello"),
     ]);
 }
@@ -139,7 +144,10 @@ fn delayed_expansion_drops_what_it_cannot_expand() {
 #[test]
 fn delayed_expansion_takes_substrings_and_replacements() {
     delayed(&[
-        ("[!v:c=X!] [!v:~1,2!] [!v:~-2!] [!V:CD=x!]", "[abXdef] [bc] [ef] [abxef]"),
+        (
+            "[!v:c=X!] [!v:~1,2!] [!v:~-2!] [!V:CD=x!]",
+            "[abXdef] [bc] [ef] [abxef]",
+        ),
         ("[!nope:a=b!]", "[]"),
     ]);
 }

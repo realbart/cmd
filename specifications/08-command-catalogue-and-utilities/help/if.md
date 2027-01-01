@@ -42,7 +42,8 @@ and labels unsupported syntax.
 
 ## Still open
 
-- Ordinary non-parenthesised command bodies and their operator ownership.
+- Operator ownership for malformed and nested unparenthesised bodies beyond the
+  initial supported plain command form.
 - Exact malformed-syntax and `IF /?` stream/error-level behavior.
 - `EXIST` wildcards and device/path rules beyond ordinary mapped paths.
 - Numeric overflow and overflow fallback behavior.

@@ -23,6 +23,8 @@ Sources: [DOS-era CALL](https://www.easydos.com/call.html),
 ## Implemented subset
 
 - `CALL command` runs command text in the current interpreter.
+- Non-label command text receives the CALL-specific second environment-variable
+  expansion pass.
 - Inside a batch file, `CALL :label arguments` uses the running batch source as
   a subroutine, gives the label its own argument list and `SETLOCAL` depth, and
   returns after `EXIT /B` or `GOTO :EOF`.
@@ -34,8 +36,10 @@ Sources: [DOS-era CALL](https://www.easydos.com/call.html),
 
 ## Still open
 
-- Missing external/batch targets, recursion limits, quoting, redirection and
+- Missing external/batch targets, quoting, redirection and
   exact error-level behavior.
+- Nested CALL remains bounded for stack safety; the minimum accepted depth is
+  150, based on the recorded Windows 11 observation.
 - Parameter modifiers such as `%~f0`.
 - `CALL` outside a batch, including the temporary current error message.
 - A consolidated reference fixture for `CALL command` and `CALL :label`.

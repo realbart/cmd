@@ -16,10 +16,7 @@ fn expanded(line: &str, variables: &Variables, source: Source) -> String {
 
 /// The parameters of `call :args a "b c",d` in expansion.bat.
 fn called_arguments() -> Arguments {
-    Arguments {
-        values: [":args", "a", "\"b c\"", "d"].map(|value| value.as_bytes().to_vec()).to_vec(),
-        all: b"a \"b c\",d".to_vec(),
-    }
+    Arguments::parse(b":args", b"a \"b c\",d")
 }
 
 /// These cases run their lines at the prompt, which suits all but batch-only syntax.
@@ -65,7 +62,11 @@ fn errorlevel_matches_the_recorded_cmd_output() {
 #[test]
 fn directory_names_match_the_recorded_cmd_output() {
     let script = include_bytes!("reference/directories.bat");
-    check_at_prompt("directories", script, include_str!("reference/directories.out"));
+    check_at_prompt(
+        "directories",
+        script,
+        include_str!("reference/directories.out"),
+    );
 }
 
 #[test]
@@ -122,12 +123,20 @@ fn expansion_matches_the_recorded_cmd_output() {
 
 #[test]
 fn batch_files_match_the_recorded_cmd_output() {
-    check_as_batch_file("batch", include_bytes!("reference/batch.bat"), include_str!("reference/batch.out"));
+    check_as_batch_file(
+        "batch",
+        include_bytes!("reference/batch.bat"),
+        include_str!("reference/batch.out"),
+    );
 }
 
 #[test]
 fn setlocal_scopes_match_the_recorded_cmd_output() {
-    check_as_batch_file("scope", include_bytes!("reference/scope.bat"), include_str!("reference/scope.out"));
+    check_as_batch_file(
+        "scope",
+        include_bytes!("reference/scope.bat"),
+        include_str!("reference/scope.out"),
+    );
 }
 
 /// Runs the case as a batch file in a scratch directory of its own.
@@ -140,15 +149,28 @@ fn check_as_batch_file(name: &str, script: &[u8], recorded: &str) {
     command.current_dir(&directory);
     let output = run_piped(command, b"case.bat\n".to_vec());
     let printed = String::from_utf8_lossy(&output.stdout);
-    assert_eq!(printed.lines().collect::<Vec<_>>(), recorded.lines().collect::<Vec<_>>(), "{}", output.stderr);
+    assert_eq!(
+        printed.lines().collect::<Vec<_>>(),
+        recorded.lines().collect::<Vec<_>>(),
+        "{}",
+        output.stderr
+    );
 }
 
 #[test]
 fn shift_matches_the_recorded_cmd_output() {
-    check_as_batch_file("shift", include_bytes!("reference/shift.bat"), include_str!("reference/shift.out"));
+    check_as_batch_file(
+        "shift",
+        include_bytes!("reference/shift.bat"),
+        include_str!("reference/shift.out"),
+    );
 }
 
 #[test]
 fn goto_matches_the_recorded_cmd_output() {
-    check_as_batch_file("goto", include_bytes!("reference/goto.bat"), include_str!("reference/goto.out"));
+    check_as_batch_file(
+        "goto",
+        include_bytes!("reference/goto.bat"),
+        include_str!("reference/goto.out"),
+    );
 }

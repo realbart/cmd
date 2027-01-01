@@ -68,9 +68,18 @@ COPY /Y *.log archive\
 
 ## Still open
 
-- `/A`, `/B`, `/D`, `/N`, `/V`, `/Y`, `/-Y`, `/Z` and `COPYCMD`.
-- Multiple input operands, concatenation, wildcard destinations, omitted
-  targets, devices and interactive prompting.
+- `/D`, `/N`, `/-Y`, `/Z` and `COPYCMD`.
+- `/-Y` asks before replacing an existing regular target. `/Y` remains the
+  non-interactive overwrite policy.
+- `/V` reads back the destination and verifies the intended bytes.
+- `/B` selects binary copy and `/Y` permits overwrite in the current
+  non-interactive subset.
+- `/A` selects text copy: source bytes after the first `0x1A` are ignored and
+  one `0x1A` is written at the end of the destination.
+- Wildcard destinations, devices and `COPYCMD` prompt defaults. Concatenation uses
+  one `+`-separated source operand; default concatenation uses `/A`, and `/B`
+  keeps bytes unchanged.
+- If target is omitted, copy the source into the current directory.
 - Partial-write cleanup, verification, attributes and code-page/text-mode
   behavior.
 

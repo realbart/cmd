@@ -14,11 +14,13 @@ EXIT [/B] [status]
 - `EXIT n` ends the session with status `n`.
 - `EXIT` without a number keeps the current error level.
 - `EXIT /B [n]` leaves one running batch file and preserves/sets the status.
+- A decimal status is converted to the signed 32-bit result. Invalid text
+  yields 0; an omitted value keeps the current error level. `/B` outside a
+  batch follows the interpreter-ending route.
 
 ## Still open
 
-- Overflow, malformed numeric values and exact syntax messages.
-- `/B` outside a batch file and quoted/trailing forms.
+- Quoted/trailing forms and any wider-than-64-bit decimal syntax.
 - Consolidated interactive, batch and call-stack tests.
 
 Runtime `EXIT /?` uses the shared help renderer and does not end the session.

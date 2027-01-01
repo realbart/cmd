@@ -122,6 +122,11 @@ impl Drives {
         self.find(typed).map(|(_, path)| path.to_string())
     }
 
+    /// The Windows path for a native file shown through the mount table.
+    pub fn shown_native(&self, native: &std::path::Path) -> Option<String> {
+        self.mounts.windows_path(native)
+    }
+
     /// Enumerates native entries visible through the mount/exclusion table.
     pub(crate) fn entries(&self, typed: &str) -> Result<Vec<DirectoryEntry>, PathError> {
         let (native, virtual_directory) = self.find(typed)?;

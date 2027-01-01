@@ -28,7 +28,9 @@ Sources: [DOS-era GOTO](https://www.easydos.com/goto.html),
 
 ## Still open
 
-- Duplicate-label precedence tests, backwards loops and malformed forms.
+- Malformed forms remain open.
+- Duplicate labels select the first whole-name match, and backwards jumps are
+  supported; bounded regressions cover a terminating backwards loop.
 - Consolidated tests for `GOTO` outside batch files and exact stream behavior.
 
 **Acceptance:** Bounded tests cover forward and backward jumps, labels that

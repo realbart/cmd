@@ -19,6 +19,9 @@ Research modern additions separately: `CMD`, `SETLOCAL`, `ENDLOCAL`, `PUSHD`,
 `POPD`, `START`, `ASSOC`, `FTYPE`, `COLOR`, `TITLE`, `FINDSTR`, `WHERE`,
 `TIMEOUT`, `MKLINK`, `FSUTIL` and modern `FOR`/`SET` extensions. Their presence, syntax and
 internal/external status must be tied to the selected Windows CMD version.
+`MKLINK` is now an explicitly promoted user priority rather than an ordinary
+modern research lead; creation remains dependent on the persistent-link
+metadata contract.
 
 The user's initial focus includes `ECHO`, `CD`/`CHDIR`, `DIR`, `COPY` and
 `MOVE`; other requested candidates include `MD`/`MKDIR`, `RD`/`RMDIR`,

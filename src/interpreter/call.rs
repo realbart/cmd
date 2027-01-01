@@ -2,6 +2,7 @@
 
 use super::session::Session;
 use super::{batch, execute, help, labels};
+use crate::expansion::{expand, Source};
 use std::io;
 
 pub(super) const HELP_TEXT: &[u8] = b"CALL command\n\
@@ -33,5 +34,12 @@ pub fn run(session: &mut Session, rest: &[u8]) -> io::Result<()> {
         }
         return Ok(());
     }
-    execute::run_text(session, command)
+    let expanded = match expand(command, &session.variables, Source::CommandLine) {
+        Ok(expanded) => expanded,
+        Err(_) => {
+            session.fail("Parameter modifiers are not supported in CALL command text.");
+            return Ok(());
+        }
+    };
+    execute::run_text(session, &expanded)
 }

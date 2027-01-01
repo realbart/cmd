@@ -1,6 +1,6 @@
 //! The parameters of a batch file: `%0` to `%9` and `%*`.
 
-use super::UnsupportedModifier;
+use super::{path_modifiers, UnsupportedModifier};
 
 const QUOTE: &[u8] = b"\"";
 
@@ -10,6 +10,7 @@ pub struct Arguments {
     pub values: Vec<Vec<u8>>,
     /// The text of `%*`: everything after the command, as it was typed.
     pub all: Vec<u8>,
+    resolved_zero: Option<Vec<u8>>,
 }
 
 impl Arguments {
@@ -36,7 +37,20 @@ impl Arguments {
         }
         values.extend(current);
         let all = tail.trim_ascii_start().to_vec();
-        Self { values, all }
+        Self {
+            values,
+            all,
+            resolved_zero: None,
+        }
+    }
+
+    pub fn with_resolved_zero(mut self, path: Option<Vec<u8>>) -> Self {
+        self.resolved_zero = path;
+        self
+    }
+
+    pub fn resolved_zero(&self) -> Option<Vec<u8>> {
+        self.resolved_zero.clone()
     }
 
     /// Expands the parameter at the start of `text`, which follows a `%`, and
@@ -45,6 +59,7 @@ impl Arguments {
         &self,
         text: &'a [u8],
         output: &mut Vec<u8>,
+        drives: Option<&crate::drives::Drives>,
     ) -> Result<Option<&'a [u8]>, UnsupportedModifier> {
         let rest = match text {
             [b'*', rest @ ..] => {
@@ -55,18 +70,40 @@ impl Arguments {
                 output.extend_from_slice(self.value(*digit));
                 rest
             }
-            [b'~', digit @ b'0'..=b'9', rest @ ..] => {
-                output.extend_from_slice(unquoted(self.value(*digit)));
-                rest
+            [b'~', rest @ ..] => {
+                let Some(modifier_end) = rest.iter().position(|byte| byte.is_ascii_digit()) else {
+                    return Err(UnsupportedModifier);
+                };
+                let digit = rest[modifier_end];
+                let modifiers = &rest[..modifier_end];
+                if modifiers.iter().any(|byte| !byte.is_ascii_alphabetic()) {
+                    return Err(UnsupportedModifier);
+                }
+                if modifiers.is_empty() {
+                    output.extend_from_slice(unquoted(self.value(digit)));
+                } else {
+                    let drives = drives.ok_or(UnsupportedModifier)?;
+                    let full = (digit == b'0')
+                        .then_some(self.resolved_zero.as_deref())
+                        .flatten();
+                    output.extend_from_slice(&path_modifiers::apply(
+                        drives,
+                        self.value(digit),
+                        modifiers,
+                        full,
+                    )?);
+                }
+                &rest[modifier_end + 1..]
             }
-            [b'~', ..] => return Err(UnsupportedModifier),
             _ => return Ok(None),
         };
         Ok(Some(rest))
     }
 
     fn value(&self, digit: u8) -> &[u8] {
-        self.values.get(usize::from(digit - b'0')).map_or(&[], Vec::as_slice)
+        self.values
+            .get(usize::from(digit - b'0'))
+            .map_or(&[], Vec::as_slice)
     }
 }
 

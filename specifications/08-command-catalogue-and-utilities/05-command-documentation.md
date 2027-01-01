@@ -54,19 +54,19 @@ not contain a stale separately maintained runtime copy.
 Runtime `/?` help is complete about the command's currently accepted parameter
 surface. It lists every parameter accepted by the parser. Parameters that the
 parser does not accept remain in the command specification as future target
-work and are omitted from runtime help. Each accepted entry has one explicit
-status:
+work and are omitted from runtime help. Normally listed entries are
+accepted and working. Only an accepted entry whose required service is still
+missing is explicitly labeled:
 
-- **working**: accepted and produces its specified behavior;
 - **recognized/open service**: accepted and retained, but a required service is
   not implemented;
 - **not accepted yet** is not a runtime-help status. Such parameters are kept
   only in the specification.
 
 Do not hide an accepted option merely because its required service is
-unfinished. Keep working behavior and service-blocked accepted options
-distinguishable in the runtime page. Future parameters in the specification
-must not be presented as accepted runtime syntax.
+unfinished. The absence of an open-service label means working; future
+parameters in the specification must not be presented as accepted runtime
+syntax.
 
 For partially implemented commands, the command's `help/*.md` entry must keep a
 clear **Implemented**, **Unsupported**, and **Still open** division. Runtime

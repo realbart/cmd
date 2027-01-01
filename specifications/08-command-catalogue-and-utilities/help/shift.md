@@ -32,8 +32,8 @@ Sources: [DOS-era SHIFT](https://www.easydos.com/shift.html),
 
 ## Still open
 
-- Tests for exhausted arguments, `%*` stability, `%0`, nested calls and every
-  supported `/n` boundary.
+- Nested calls and every exhausted-argument edge remain open. `/0`/`/2`/`/9`,
+  `%0`, `%2` and `%*` stability are covered.
 
 **Acceptance:** A bounded batch test checks repeated shifts, more than nine
 arguments, missing arguments and independent nested-call argument state.

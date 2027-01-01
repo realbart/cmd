@@ -3,18 +3,18 @@
 **Priority:** DOS 6.22 internal command; default target: modern Windows.
 **Status:** Initial subset.
 
-Write the bytes of one file to standard output.
+Write the bytes of one or more files to standard output.
 
 ```text
-TYPE [drive:][path]file
+TYPE [drive:][path]file [...]
 ```
 
 ## Implemented
 
-- Resolves one quoted or unquoted virtual path with the same drive and
+- Resolves quoted or unquoted virtual paths with the same drive and
   case-insensitive lookup rules as other internal file operations.
-- Copies a regular file byte-for-byte to standard output without adding a
-  newline or interpreting the content.
+- Copies regular files byte-for-byte in argument order without adding a
+  separator, newline or interpreting the content.
 - `TYPE /?` and `HELP TYPE` use the shared help page.
 - A missing operand prints `The syntax of the command is incorrect.` to
   standard error and sets status 1.
@@ -23,8 +23,8 @@ TYPE [drive:][path]file
 
 ## Still open
 
-- More than one input file.
-- Wildcard arguments and DOS devices.
+- DOS devices and wildcard patterns spanning more than one argument.
+- One `*`/`?` filename pattern per operand is implemented.
 - Exact compatibility for special files, read failures, partial output and
   multiple-input continuation.
 - Code-page conversion; the initial implementation is deliberately byte based.

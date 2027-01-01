@@ -78,6 +78,26 @@ fn state_files_are_private_atomic_and_concurrent_updates_are_not_lost() {
 }
 
 #[test]
+fn persistent_namespaces_survive_store_reopen_and_keep_hosts_separate() {
+    let root = TestDirectory::new();
+    let first = StateStore::open_persistent(&root.0, "host-a", "history").unwrap();
+    first.update("history", counter).unwrap();
+    drop(first);
+
+    let reopened = StateStore::open_persistent(&root.0, "host-a", "history").unwrap();
+    assert_eq!(
+        reopened.read("history").unwrap().as_deref().map(value),
+        Some(1)
+    );
+    let other = StateStore::open_persistent(&root.0, "host-b", "history").unwrap();
+    assert!(other.read("history").unwrap().is_none());
+    for store in [&reopened, &other] {
+        let metadata = fs::metadata(store.path()).unwrap();
+        assert_eq!(metadata.mode() & 0o777, 0o700);
+    }
+}
+
+#[test]
 fn concurrent_sessions_can_create_the_same_boot_directory() {
     let root = TestDirectory::new();
     let barrier = Arc::new(Barrier::new(8));

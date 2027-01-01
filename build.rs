@@ -10,9 +10,11 @@ use std::process::Command;
 
 const CMD_SOURCE: &str = "commands/cmd.rs";
 const HELP_SOURCE: &str = "commands/help.rs";
+const TREE_SOURCE: &str = "commands/tree.rs";
 const SHARED_SOURCE: &str = "src/module_interface.rs";
 const CMD_COMMAND_FILE: &str = "cmd.exe";
 const HELP_COMMAND_FILE: &str = "help.exe";
+const TREE_COMMAND_FILE: &str = "tree.exe";
 /// The directory of a profile under which cargo puts every `OUT_DIR`. How deep
 /// below it differs between cargo versions.
 const BUILD_DIRECTORY: &str = "build";
@@ -21,6 +23,7 @@ fn main() {
     for path in [
         CMD_SOURCE,
         HELP_SOURCE,
+        TREE_SOURCE,
         SHARED_SOURCE,
         "build.rs",
         "build_version.rs",
@@ -44,6 +47,7 @@ fn main() {
     println!("cargo:rerun-if-changed={}", output.display());
     install_module(&help, &output);
     make_data_file(&output);
+    build_module(TREE_SOURCE, "tree", &dos_directory.join(TREE_COMMAND_FILE));
     let obsolete = dos_directory.join("help.com");
     match fs::remove_file(&obsolete) {
         Ok(()) => {}

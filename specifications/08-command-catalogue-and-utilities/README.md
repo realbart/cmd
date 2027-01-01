@@ -24,6 +24,8 @@ version-specific documentation, tests and original summaries.
    `ECHO`, `CD`, `DIR`, `COPY` and `MOVE` when eligible; preserve dependencies
    and historical tiers. Implement individual behaviors and flags, not a
    misleading claim of completeness based on basic command dispatch.
+   `MKLINK` is a user-promoted file-related built-in priority, but its link
+   metadata prerequisite must be complete before creation is accepted.
 4. After the internal-command milestone, report remaining blocked items and ask
    the user to decide whether external commands belong in separate projects
    before expanding the external catalogue. This is an organization decision,

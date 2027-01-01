@@ -2,7 +2,8 @@
 
 use super::session::Session;
 use super::{
-    call, cd, copy, del, dir, echo, endlocal, goto, move_, r#exit, rem, set, setlocal, shift, type_,
+    call, cd, copy, del, dir, doskey, echo, endlocal, goto, md, mklink, move_, prompt, r#exit, rd,
+    rem, ren, set, setlocal, shift, type_,
 };
 use crate::command_line::without_echo_suppression;
 use crate::text::fold;
@@ -28,6 +29,7 @@ pub fn run(session: &mut Session, text: &[u8]) -> io::Result<bool> {
     match fold(name).as_slice() {
         b"ECHO" => echo::run(session, rest)?,
         b"SET" => set::run(session, rest)?,
+        b"PROMPT" => prompt::run(session, rest)?,
         b"CD" | b"CHDIR" => cd::run(session, rest)?,
         b"EXIT" => r#exit::run(session, rest)?,
         b"REM" => rem::run(session, rest)?,
@@ -39,8 +41,13 @@ pub fn run(session: &mut Session, text: &[u8]) -> io::Result<bool> {
         b"TYPE" => type_::run(session, rest)?,
         b"DIR" => dir::run(session, rest)?,
         b"DEL" | b"ERASE" => del::run(session, rest)?,
+        b"DOSKEY" => doskey::run(session, rest)?,
         b"MOVE" => move_::run(session, rest)?,
         b"COPY" => copy::run(session, rest)?,
+        b"REN" | b"RENAME" => ren::run(session, rest)?,
+        b"MD" | b"MKDIR" => md::run(session, rest)?,
+        b"RD" | b"RMDIR" => rd::run(session, rest)?,
+        b"MKLINK" => mklink::run(session, rest)?,
         _ => return Ok(false),
     }
     Ok(true)

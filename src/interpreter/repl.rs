@@ -2,10 +2,10 @@
 
 use super::reader::{self, Input};
 use super::session::Session;
-use super::{execute, prompt, Context};
+use super::{execute, line_editor, prompt, Context};
 use crate::command_line::without_echo_suppression;
 use crate::command_line::{parse, Node, ParseError};
-use crate::expansion::{expand, Source};
+use crate::expansion::{expand_with_drives, Source};
 use crate::platform;
 use std::io::{self, Read};
 
@@ -43,12 +43,22 @@ pub(super) fn read_and_run(
     input: &mut impl Read,
     interactive: bool,
 ) -> io::Result<()> {
+    let mut history = if interactive {
+        line_editor::History::load(session)
+    } else {
+        line_editor::History::default()
+    };
     while !session.has_ended() {
         let show_prompt = interactive && session.echo;
         if show_prompt {
             session.print(&prompt::render(session))?;
         }
-        match reader::read_line(input)? {
+        let next = if interactive {
+            line_editor::read_line(session, input, &mut history)?
+        } else {
+            reader::read_line(input)?
+        };
+        match next {
             Input::Line(line) => {
                 if run_command(session, input, line, interactive, false)? && show_prompt {
                     session.print(b"\n")?;
@@ -74,6 +84,11 @@ pub(super) fn run_command(
     interactive: bool,
     in_batch: bool,
 ) -> io::Result<bool> {
+    let line = if in_batch {
+        line
+    } else {
+        session.expand_doskey_macro(&line)
+    };
     let Some((node, text)) = complete_command(session, input, line, interactive, in_batch)? else {
         return Ok(false);
     };
@@ -107,7 +122,7 @@ fn complete_command(
         let source = arguments
             .as_ref()
             .map_or(Source::CommandLine, Source::BatchFile);
-        match expand(&next, &session.variables, source) {
+        match expand_with_drives(&next, &session.variables, source, Some(&session.drives)) {
             Ok(expanded) => block.extend_from_slice(&expanded),
             Err(_) => {
                 session.fail("Parameter modifiers are not supported yet.");

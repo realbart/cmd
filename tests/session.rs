@@ -295,6 +295,7 @@ fn for_help_uses_one_shared_help_source() {
     assert!(!text.contains("batch %%x,"));
     for parameter in [
         "%x", "set", "/D", "/R root", "/L", "tokens=", "delims=", "skip=", "eol=", "usebackq",
+        "%~", "set", "/D", "/R root", "/L", "tokens=", "delims=", "skip=", "eol=", "usebackq",
     ] {
         assert!(text.contains(parameter), "missing {parameter}");
     }
@@ -371,6 +372,29 @@ fn echo_help_uses_one_shared_help_source() {
 }
 
 #[test]
+fn doskey_help_uses_one_shared_help_source() {
+    let direct = session("doskey /?\n");
+    let utility = session("help doskey\n");
+    assert!(direct.stdout.starts_with(b"DOSKEY /HISTORY\n"));
+    assert_eq!(utility.stdout, direct.stdout);
+    assert_eq!(direct.stderr, "");
+    assert_eq!(utility.stderr, "");
+}
+
+#[test]
+fn doskey_listsize_rejects_invalid_counts() {
+    for request in [
+        "doskey /listsize=0\n",
+        "doskey /listsize=10001\n",
+        "doskey /listsize=x\n",
+    ] {
+        let output = session(request);
+        assert!(output.stderr.contains("Invalid DOSKEY /LISTSIZE value."));
+        assert_eq!(output.status, 1);
+    }
+}
+
+#[test]
 fn set_help_uses_one_shared_help_source() {
     let direct = session("set /?\n");
     assert!(direct.stdout.starts_with(b"SET [prefix]\n"));
@@ -400,6 +424,18 @@ fn call_help_uses_one_shared_help_source() {
     for output in [direct, utility] {
         assert_eq!(output.stderr, "");
     }
+}
+
+#[test]
+fn mklink_help_uses_one_shared_help_source() {
+    let direct = session("mklink /?\n");
+    let utility = session("help mklink\n");
+    assert!(direct
+        .stdout
+        .starts_with(b"MKLINK [[/D] | [/H] | [/J]] link target\n"));
+    assert_eq!(utility.stdout, direct.stdout);
+    assert_eq!(direct.stderr, "");
+    assert_eq!(utility.stderr, "");
 }
 
 #[test]
@@ -470,7 +506,9 @@ fn rem_help_uses_one_shared_help_source() {
 fn type_help_uses_one_shared_help_source() {
     let direct = session("type /?\n");
     let utility = session("help type\n");
-    assert!(direct.stdout.starts_with(b"TYPE [drive:][path]file\n"));
+    assert!(direct
+        .stdout
+        .starts_with(b"TYPE [drive:][path]file [...]\n"));
     assert_eq!(utility.stdout, direct.stdout);
     for output in [direct, utility] {
         assert_eq!(output.stderr, "");
@@ -487,11 +525,12 @@ fn dir_help_uses_one_shared_help_source() {
     assert_eq!(utility.stdout, direct.stdout);
     let text = String::from_utf8_lossy(&direct.stdout);
     for flag in [
-        "/B", "/C", "/-C", "/D", "/L", "/N", "/P", "/Q", "/R", "/W", "/X", "/4",
+        "/A", "/B", "/C", "/-C", "/D", "/L", "/N", "/O", "/P", "/Q", "/R", "/S", "/T", "/W", "/X",
+        "/4",
     ] {
         assert!(text.contains(flag), "missing {flag}: {text}");
     }
-    for unaccepted_flag in ["/A", "/O", "/S", "/T"] {
+    for unaccepted_flag in [] as [&str; 0] {
         assert!(
             !text.contains(&format!("{unaccepted_flag}  ")),
             "unexpected {unaccepted_flag}"
@@ -508,7 +547,10 @@ fn del_help_uses_one_shared_help_source() {
     let direct_erase = session("erase /?\n");
     let utility_del = session("help del\n");
     let utility_erase = session("help erase\n");
-    assert!(direct_del.stdout.starts_with(b"DEL file\nERASE file\n"));
+    assert!(direct_del.stdout.starts_with(
+        b"DEL [/F] [/P] [/Q] file [...]\n\
+DEL [/F] [/P] [/Q] [/S] pattern [...]"
+    ));
     assert_eq!(direct_erase.stdout, direct_del.stdout);
     assert_eq!(utility_del.stdout, direct_del.stdout);
     assert_eq!(utility_erase.stdout, direct_del.stdout);
@@ -518,10 +560,20 @@ fn del_help_uses_one_shared_help_source() {
 }
 
 #[test]
+fn del_help_lists_force_and_quiet_switches() {
+    let direct = session("del /?\n");
+    let text = String::from_utf8_lossy(&direct.stdout);
+    assert!(text.contains("/F"));
+    assert!(text.contains("/Q"));
+}
+
+#[test]
 fn move_help_uses_one_shared_help_source() {
     let direct = session("move /?\n");
     let utility = session("help move\n");
-    assert!(direct.stdout.starts_with(b"MOVE source target\n"));
+    assert!(direct
+        .stdout
+        .starts_with(b"MOVE [/Y | /-Y] source target\n"));
     assert_eq!(utility.stdout, direct.stdout);
     for output in [direct, utility] {
         assert_eq!(output.stderr, "");
@@ -532,15 +584,62 @@ fn move_help_uses_one_shared_help_source() {
 fn copy_help_uses_one_shared_help_source() {
     let direct = session("copy /?\n");
     let utility = session("help copy\n");
-    assert!(direct.stdout.starts_with(b"COPY source target\n"));
+    assert!(direct
+        .stdout
+        .starts_with(b"COPY [/A | /B] [/V] [/Y | /-Y] source[+source ...] [target]\n"));
     assert_eq!(utility.stdout, direct.stdout);
     let text = String::from_utf8_lossy(&direct.stdout);
-    for parameter in ["source", "target", "* or ?", "existing directory"] {
+    for parameter in [
+        "source",
+        "target",
+        "/A",
+        "0x1A",
+        "/B",
+        "/V",
+        "/Y",
+        "* or ?",
+        "existing directory",
+        "source[+source ...]",
+    ] {
         assert!(text.contains(parameter), "missing {parameter}");
     }
+
     assert!(!text.contains("Options, wildcards"));
     for output in [direct, utility] {
         assert_eq!(output.stderr, "");
+    }
+}
+
+#[test]
+fn ren_help_uses_one_command_owned_source() {
+    let direct = session("ren /?\n");
+    let alias = session("rename /?\n");
+    let utility = session("help ren\n");
+    assert!(direct
+        .stdout
+        .starts_with(b"REN [drive:][path]old-name new-name\n"));
+    for output in [alias, utility] {
+        assert_eq!(output.stdout, direct.stdout);
+        assert_eq!(output.stderr, "");
+    }
+
+    assert_eq!(direct.stderr, "");
+}
+
+#[test]
+fn md_and_rd_help_are_command_owned_and_aliased() {
+    for (direct, alias, utility) in [
+        ("md /?\n", "mkdir /?\n", "help md\n"),
+        ("rd /?\n", "rmdir /?\n", "help rd\n"),
+    ] {
+        let direct = session(direct);
+        let alias = session(alias);
+        let utility = session(utility);
+        assert_eq!(alias.stdout, direct.stdout);
+        assert_eq!(utility.stdout, direct.stdout);
+        for output in [direct, alias, utility] {
+            assert_eq!(output.stderr, "");
+        }
     }
 }
 
@@ -574,8 +673,11 @@ fn help_without_a_topic_lists_available_internal_commands() {
         "FOR",
         "GOTO",
         "IF",
+        "MD MKDIR",
         "MOVE",
+        "RD RMDIR",
         "REM",
+        "REN RENAME",
         "SET",
         "SETLOCAL",
         "SHIFT",

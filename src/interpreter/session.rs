@@ -6,9 +6,11 @@ use crate::drives::Drives;
 use crate::mappings::MountTable;
 use crate::platform;
 use crate::search_path;
+use crate::shared_state::StateStore;
 use crate::text::fold;
 use crate::variables::Variables;
-use std::collections::BTreeSet;
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::ffi::OsString;
 use std::io::{self, Write};
@@ -29,6 +31,7 @@ fn home_directory() -> Option<PathBuf> {
 }
 
 pub struct Session {
+    home: Option<PathBuf>,
     dos_directory: PathBuf,
     pub variables: Variables,
     /// Folded names of the variables that differ from the inherited environment.
@@ -59,6 +62,10 @@ pub struct Session {
     exit: Option<i32>,
     /// Raw host-split arguments of the currently executing external module.
     module_arguments: Vec<Vec<u8>>,
+    doskey_history: Option<StateStore>,
+    doskey_lines: RefCell<Vec<Vec<u8>>>,
+    doskey_history_limit: Cell<usize>,
+    doskey_macros: BTreeMap<Vec<u8>, (Vec<u8>, Vec<u8>)>,
 }
 
 impl Session {
@@ -78,7 +85,25 @@ impl Session {
             &context.mounts,
             &context.dos_directory,
         )?;
+        let doskey_history = context
+            .interactive
+            .then(|| {
+                home.as_ref().and_then(|home| {
+                    match StateStore::open_persistent_current(home, "history") {
+                        Ok(store) => Some(store),
+                        Err(error) => {
+                            let _ = writeln!(
+                            io::stderr(),
+                            "DOSKEY history is unavailable; using in-memory history only: {error}"
+                        );
+                            None
+                        }
+                    }
+                })
+            })
+            .flatten();
         let mut session = Self {
+            home: home.clone(),
             dos_directory: context.dos_directory.clone(),
             variables,
             changed: BTreeSet::new(),
@@ -96,6 +121,10 @@ impl Session {
             leaving_batch: false,
             exit: None,
             module_arguments: Vec::new(),
+            doskey_history,
+            doskey_lines: RefCell::new(Vec::new()),
+            doskey_history_limit: Cell::new(1000),
+            doskey_macros: BTreeMap::new(),
         };
         if let Some(warning) = warning {
             // There is no other place to report that standard error is closed.
@@ -274,12 +303,149 @@ impl Session {
         &self.module_arguments
     }
 
+    pub(crate) fn read_doskey_history(&self) -> Result<Option<Vec<u8>>, String> {
+        self.doskey_history
+            .as_ref()
+            .map_or(Ok(None), |store| store.read("history"))
+    }
+
+    pub(crate) fn persistent_state(&self, namespace: &str) -> Result<StateStore, String> {
+        let home = self
+            .home
+            .as_deref()
+            .ok_or_else(|| "no usable home directory is available".to_owned())?;
+        StateStore::open_persistent_current(home, namespace)
+    }
+
+    pub(crate) fn update_doskey_history(
+        &self,
+        change: impl FnOnce(Option<&[u8]>) -> Result<Vec<u8>, String>,
+    ) -> Result<(), String> {
+        self.doskey_history
+            .as_ref()
+            .map_or(Ok(()), |store| store.update("history", change))
+    }
+
+    pub(crate) fn clear_doskey_history(&self, payload: Vec<u8>) -> Result<(), String> {
+        self.doskey_lines.borrow_mut().clear();
+        self.update_doskey_history(|_| Ok(payload))
+    }
+
+    pub(crate) fn set_doskey_lines(&self, lines: Vec<Vec<u8>>) {
+        *self.doskey_lines.borrow_mut() = lines;
+    }
+
+    pub(crate) fn doskey_lines(&self) -> Vec<Vec<u8>> {
+        self.doskey_lines.borrow().clone()
+    }
+
+    pub(crate) fn doskey_history_limit(&self) -> usize {
+        self.doskey_history_limit.get()
+    }
+
+    pub(crate) fn set_doskey_history_limit(&self, limit: usize) {
+        self.doskey_history_limit.set(limit);
+        let mut lines = self.doskey_lines.borrow_mut();
+        if lines.len() > limit {
+            let remove = lines.len() - limit;
+            lines.drain(..remove);
+        }
+    }
+
+    pub(crate) fn set_doskey_macro(&mut self, name: &[u8], text: &[u8]) {
+        if text.trim_ascii().is_empty() {
+            self.doskey_macros.remove(&fold(name));
+        } else {
+            self.doskey_macros
+                .insert(fold(name), (name.to_vec(), text.to_vec()));
+        }
+    }
+
+    pub(crate) fn doskey_macros(&self) -> Vec<(Vec<u8>, Vec<u8>)> {
+        self.doskey_macros.values().cloned().collect()
+    }
+
+    pub(crate) fn expand_doskey_macro(&self, line: &[u8]) -> Vec<u8> {
+        let end = line
+            .iter()
+            .position(|byte| byte.is_ascii_whitespace())
+            .unwrap_or(line.len());
+        let Some((_, text)) = self.doskey_macros.get(&fold(&line[..end])) else {
+            return line.to_vec();
+        };
+        let arguments = &line[end..];
+        Self::expand_macro_text(
+            text,
+            Self::macro_parameters(arguments),
+            arguments.trim_ascii_start(),
+        )
+    }
+
     /// Writes to standard output at once, so that it stays in order with the
     /// output of programs.
     pub fn print(&self, bytes: &[u8]) -> io::Result<()> {
         let mut output = io::stdout().lock();
         output.write_all(bytes)?;
         output.flush()
+    }
+
+    fn macro_parameters(arguments: &[u8]) -> Vec<Vec<u8>> {
+        let mut parameters = Vec::new();
+        let mut current = Vec::new();
+        let mut quoted = false;
+        for &byte in arguments.trim_ascii_start() {
+            match byte {
+                b'"' => {
+                    quoted = !quoted;
+                    current.push(byte);
+                }
+                byte if byte.is_ascii_whitespace() && !quoted => {
+                    if !current.is_empty() {
+                        parameters.push(std::mem::take(&mut current));
+                    }
+                }
+                _ => current.push(byte),
+            }
+        }
+        if !current.is_empty() {
+            parameters.push(current);
+        }
+        parameters
+    }
+
+    fn expand_macro_text(text: &[u8], parameters: Vec<Vec<u8>>, all: &[u8]) -> Vec<u8> {
+        let mut output = Vec::new();
+        let mut rest = text;
+        while let Some(position) = rest.iter().position(|&byte| byte == b'$') {
+            output.extend_from_slice(&rest[..position]);
+            rest = &rest[position + 1..];
+            let Some((&code, after)) = rest.split_first() else {
+                output.push(b'$');
+                break;
+            };
+            match code.to_ascii_uppercase() {
+                b'1'..=b'9' => {
+                    output.extend_from_slice(
+                        parameters
+                            .get(usize::from(code - b'1'))
+                            .map_or(&[], Vec::as_slice),
+                    );
+                }
+                b'*' => output.extend_from_slice(all),
+                b'T' => output.push(b'&'),
+                b'G' => output.push(b'>'),
+                b'L' => output.push(b'<'),
+                b'B' => output.push(b'|'),
+                b'$' => output.push(b'$'),
+                other => {
+                    output.push(b'$');
+                    output.push(other);
+                }
+            }
+            rest = after;
+        }
+        output.extend_from_slice(rest);
+        output
     }
 
     /// Reports an error and marks the current command as failed.

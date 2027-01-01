@@ -130,6 +130,12 @@ errors through the session. Chunk callbacks are bounded in size and may stop
 the read by returning non-zero. Modules must not retain chunk pointers and
 must not access host files directly.
 
+Filesystem service version 3 adds directory creation and shared file copy.
+Command modules request these operations by Windows paths; the host resolves
+mounts and calls the same copy primitive used by internal COPY. The general
+module context also supplies stdout writing so a file module can report
+progress without native stream access.
+
 This remains intentionally narrower than the full session/stream ABI.
 
 ## Loading alternatives to prototype

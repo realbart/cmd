@@ -7,7 +7,7 @@ use crate::module_interface::{
     ModuleArguments, ModuleContext, ModuleFilesystem, ARGUMENTS_INTERFACE_VERSION, ARGUMENT_FLAG,
     ARGUMENT_HELP, ARGUMENT_POSITIONAL, ARGUMENT_UNKNOWN, CMD_EXECUTE_SYMBOL, ENTRY_DIRECTORY,
     ENTRY_FILE, ENTRY_OTHER, ENTRY_SYMLINK, FILESYSTEM_INTERFACE_VERSION, HELP_EXECUTE_SYMBOL,
-    INTERFACE_VERSION,
+    INTERFACE_VERSION, TREE_EXECUTE_SYMBOL,
 };
 use std::ffi::CString;
 use std::fs;
@@ -27,6 +27,7 @@ pub fn load_and_run(path: &Path) -> io::Result<i32> {
         render_help: None,
         filesystem: std::ptr::null(),
         argument_service: std::ptr::null(),
+        write_stdout: None,
     };
     load(path, module_file::is_cmd, CMD_EXECUTE_SYMBOL, &context)
 }
@@ -56,6 +57,9 @@ pub(crate) fn load_help_and_run(
         interface_version: FILESYSTEM_INTERFACE_VERSION,
         enumerate_directory: Some(enumerate_directory),
         read_file: Some(read_file),
+        create_directory: None,
+        copy_file: None,
+        resolve_path: Some(resolve_path),
     };
     let argument_service = ModuleArguments {
         interface_version: ARGUMENTS_INTERFACE_VERSION,
@@ -69,9 +73,59 @@ pub(crate) fn load_help_and_run(
         render_help: Some(render_help),
         filesystem: &filesystem,
         argument_service: &argument_service,
+        write_stdout: Some(write_stdout),
     };
     session.set_module_arguments(&raw_arguments);
     let result = load(path, module_file::is_help, HELP_EXECUTE_SYMBOL, &context);
+    session.clear_module_arguments();
+    result
+}
+
+pub(crate) fn load_tree_and_run(
+    path: &Path,
+    session: &mut Session,
+    arguments: &[Vec<u8>],
+) -> io::Result<i32> {
+    if !is_loadable_tree(path)? {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("{} is not a loadable TREE module", path.display()),
+        ));
+    }
+    let raw_arguments = arguments.to_vec();
+    let arguments = arguments
+        .iter()
+        .map(|argument| CString::new(argument.as_slice()))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "module argument contains NUL"))?;
+    let argument_pointers = arguments
+        .iter()
+        .map(|argument| argument.as_ptr())
+        .collect::<Vec<_>>();
+    let filesystem = ModuleFilesystem {
+        interface_version: FILESYSTEM_INTERFACE_VERSION,
+        enumerate_directory: Some(enumerate_directory),
+        read_file: Some(read_file),
+        create_directory: None,
+        copy_file: None,
+        resolve_path: Some(resolve_path),
+    };
+    let argument_service = ModuleArguments {
+        interface_version: ARGUMENTS_INTERFACE_VERSION,
+        parse: Some(parse_arguments),
+    };
+    let context = ModuleContext {
+        interface_version: INTERFACE_VERSION,
+        argument_count: argument_pointers.len(),
+        arguments: argument_pointers.as_ptr(),
+        state: (session as *mut Session).cast(),
+        render_help: None,
+        filesystem: &filesystem,
+        argument_service: &argument_service,
+        write_stdout: Some(write_stdout),
+    };
+    session.set_module_arguments(&raw_arguments);
+    let result = load(path, module_file::is_tree, TREE_EXECUTE_SYMBOL, &context);
     session.clear_module_arguments();
     result
 }
@@ -81,7 +135,16 @@ pub fn is_loadable_help(path: &Path) -> io::Result<bool> {
     if !metadata.is_file() || metadata.permissions().mode() & 0o111 != 0 {
         return Ok(false);
     }
+
     Ok(module_file::is_help(&fs::read(path)?))
+}
+
+pub fn is_loadable_tree(path: &Path) -> io::Result<bool> {
+    let metadata = fs::metadata(path)?;
+    if !metadata.is_file() || metadata.permissions().mode() & 0o111 != 0 {
+        return Ok(false);
+    }
+    Ok(module_file::is_tree(&fs::read(path)?))
 }
 
 fn load(
@@ -302,6 +365,53 @@ unsafe extern "C" fn parse_arguments(
         }
     }
     0
+}
+
+unsafe extern "C" fn resolve_path(
+    state: *mut std::ffi::c_void,
+    path: *const u8,
+    path_length: usize,
+    visit: Option<crate::module_interface::VisitPath>,
+    visit_state: *mut std::ffi::c_void,
+) -> i32 {
+    if state.is_null() || (path.is_null() && path_length != 0) {
+        return 1;
+    }
+    let Some(visit) = visit else {
+        return 1;
+    };
+    let session = &*state.cast::<Session>();
+    let bytes = if path_length == 0 {
+        &[][..]
+    } else {
+        std::slice::from_raw_parts(path, path_length)
+    };
+    let path = match std::str::from_utf8(bytes) {
+        Ok(path) => path,
+        Err(_) => return 1,
+    };
+    let shown = match session.drives.shown(path) {
+        Ok(shown) => shown,
+        Err(_) => return 1,
+    };
+    visit(visit_state, shown.as_ptr(), shown.len())
+}
+
+unsafe extern "C" fn write_stdout(
+    state: *mut std::ffi::c_void,
+    bytes: *const u8,
+    byte_length: usize,
+) -> i32 {
+    if state.is_null() || (bytes.is_null() && byte_length != 0) {
+        return 1;
+    }
+    let session = &*state.cast::<Session>();
+    let bytes = if byte_length == 0 {
+        &[][..]
+    } else {
+        std::slice::from_raw_parts(bytes, byte_length)
+    };
+    i32::from(session.print(bytes).is_err())
 }
 
 struct OpenModule(*mut libc::c_void);

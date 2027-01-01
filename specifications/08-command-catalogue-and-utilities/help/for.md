@@ -43,6 +43,9 @@ its first byte is the configured EOL character after `skip` has counted
 physical lines. `usebackq` permits one quoted file name with spaces; backquote
 command and string sources are not implemented. A missing input file reports
 `The system cannot find the file NAME.` and sets error level 2.
+Single-quoted command sets are implemented by running the enclosed text in a
+child Bat interpreter and tokenizing its standard output. The child receives
+the session environment and the current directory.
 
 Runtime `FOR /?` uses command-owned text in `interpreter/for.rs`; `HELP FOR`
 and `HELP.EXE FOR` produce the same bytes. The text explains every accepted
@@ -51,11 +54,13 @@ parameter (`%x`/`%%x`, set, command, root, start/step/end, `tokens`, `delims`,
 
 ## Still open
 
-- Wildcards for ordinary `FOR` sets and variable modifiers such as `%~nxi`.
-- Nested and parenthesised/multiline bodies.
+- Remaining variable modifiers for attributes, short names, timestamps, size
+  and PATH search (`a`, `s`, `t`, `z`, `$PATH`) remain open.
+- Nested and parenthesised bodies are implemented; multiline continuation edge
+  cases remain to verify separately.
 - `/D` multiple patterns and additional path rules.
 - `/R` default/empty roots, multiple patterns, directories and modifiers.
-- `/F` command/backquote/string sources, `usebackq` reinterpretation, multiple
+- `/F` multiple
   files and option combinations not already listed.
 - Batch `%%i` beyond the basic literal/compound-body test.
 - Echo-on display of each expanded FOR command.

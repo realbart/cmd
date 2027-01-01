@@ -31,8 +31,8 @@ Runs the parenthesised command only when the condition is true.\n\
 Comparison operators use numeric values when both operands parse; quoted or\n\
 other operands compare as strings.\n\
 \n\
-Unsupported behavior includes ordinary command bodies without parentheses,\n\
-wildcard and device-specific EXIST rules, extension toggling, token modifiers,\n\
+Unsupported behavior includes wildcard and device-specific EXIST rules,\n\
+extension toggling, token modifiers,\n\
 and unmeasured overflow behavior.\n";
 
 pub fn run(

@@ -25,6 +25,448 @@ optional proof is not a blocker. Within the active scope preserve historical
 tiers and prioritize frequently used eligible commands. See
 `specifications/08-command-catalogue-and-utilities/README.md`.
 
+## User clarification: MKLINK and DOSKEY priority
+
+The user explicitly requires all built-in file-related commands, MKLINK and
+DOSKEY emulation. MKLINK is therefore promoted from the general modern-command
+research queue to a named high-priority built-in file command. DOSKEY follows
+after the eligible internal file-command work. MKLINK creation remains blocked
+until the persistent link-kind/Windows-target identity store specified in
+`specifications/06-virtual-paths-and-environment/04-filesystem-compatibility.md`
+and `specifications/04-shared-state/01-state-files.md` exists; creating a link
+without durable, verified metadata would silently violate the filesystem
+contract.
+
+## Current item: MOVE cross-filesystem file
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/move.md`.
+Status: **done**.
+
+- MKLINK is promoted and blocked on its shared persistent-link prerequisite.
+- Next eligible file command step: moving one regular file across filesystems
+  by reusing COPY's `copy_one`, followed only by source removal after a
+  successful copy.
+- A Linux `/dev/shm` regression failed with the previous EXDEV diagnostic and
+  now proves binary contents move while the source disappears.
+- Regular-file fallback reuses COPY's `copy_one`; source removal happens only
+  after a successful copy, and a removal failure reports the partial result.
+- Next action: continue the next eligible internal file-command gap; MKLINK
+  stays high-priority but blocked on persistent link metadata, DOSKEY follows.
+
+## Current item: REN case-only name
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/ren.md`.
+Status: **done**.
+
+- DOS/Windows file-operation gap: a case-only rename must replace the displayed
+  case without being mistaken for an existing destination collision.
+- The focused case-only regression already passed on the Linux host, proving
+  the existing rename path. Collision detection now explicitly recognizes a
+  case variant of the same canonical source on case-insensitive hosts.
+- Next action: continue the next eligible internal file-command gap.
+
+## Current item: MKLINK hard links
+
+Specs: `specifications/08-command-catalogue-and-utilities/help/mklink.md`,
+`specifications/06-virtual-paths-and-environment/04-filesystem-compatibility.md`.
+Status: **done for `/H`; symbolic/junction forms blocked**.
+
+- User-promoted MKLINK implementation starts with `/H`: an actual native hard
+  link does not require Windows symbolic-link/junction type metadata.
+- Planned regression: link and target share file identity and bytes, and an
+  existing destination is never replaced.
+- `/D`, `/J`, and default symbolic-link behavior remain blocked on the
+  persistent link-kind/Windows-target store and are rejected explicitly.
+- Checks: MKLINK create/error tests and command-owned help passed; strict
+  Clippy and `git diff --check` passed.
+- Next action: continue the next eligible internal file-command behavior; then
+  implement the durable link store and remaining MKLINK forms.
+
+## Current item: shared confirmation and DEL /P
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/del.md`.
+Status: **done**.
+
+- Build one shared command-input primitive before implementing overlapping
+  `/P`, `/-Y` and `/S` confirmation policies ad hoc.
+- Shared input primitive reads one bounded response from the active standard
+  input and treats only `Y`/`YES` as confirmation.
+- `DEL /P` prompts per explicit, wildcard or recursive file. `/Q` suppresses
+  confirmation. The red test failed before dispatch; final focused checks
+  cover positive, negative and quiet paths.
+- Next action: reuse the shared confirmation service for COPY `/-Y` and MOVE
+  `/-Y`, then continue remaining file commands.
+
+## Current item: COPY /-Y overwrite confirmation
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/copy.md`.
+Status: **done**.
+
+- Reuse the DEL confirmation service rather than creating a COPY-specific
+  stdin reader.
+- `/ -Y` uses the shared confirmation service and refuses overwrite on a
+  negative answer without changing the target. An affirmative answer copies
+  normally, while `/Y` retains the non-interactive policy.
+- The implementation covers explicit, wildcard and concatenated destinations;
+  COPY's self-copy and symlink-target checks remain in the shared primitive.
+
+## Current item: MOVE /-Y overwrite confirmation
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/move.md`.
+Status: **done**.
+
+- Reuse the shared confirmation service for existing regular destinations.
+- Negative `MOVE /-Y` leaves both files; affirmative moves into the target and
+  removes the source. Wildcard destinations use the same check per file.
+- `/Y`, directory targets and cross-filesystem fallback regressions remain
+  unchanged.
+
+## Current item: RD interactive recursive confirmation
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/rd.md`.
+Status: **done**.
+
+- Reuse the shared confirmation service for `RD /S` without `/Q`.
+- Negative `RD /S` preserves the tree and affirmative input removes it.
+  Multiple operands ask once per operand; `/S /Q` remains silent.
+- Focused red/green test and existing RD regressions remain the acceptance
+  gate.
+
+## Current item: DOSKEY history recall
+
+Specs: `specifications/07-command-interpreter-and-batch/02-interactive-prompt.md`,
+`specifications/08-command-catalogue-and-utilities/help/doskey.md`.
+Status: **history and Tab completion done**.
+
+- DOSKEY-compatible line editing begins with per-session Up/Down history
+  recall; command bytes are retained after submission and fresh sessions start
+  empty.
+- The test failed on raw `ESC [ A`; the new per-read raw-mode editor recalls
+  Up, executes the entry, and Down restores the draft/current empty line.
+- Terminal settings are restored after every line read, before commands run.
+- Tab completes unique internal command names and current-directory file names;
+  multiple matches extend to their case-insensitive common prefix.
+- All 16 real pseudo-terminal tests pass, including terminal restoration,
+  child execution and Ctrl+C.
+- Next action: add the DOSKEY utility's `/HISTORY`/macro surface only after
+  session history is exposed deliberately; do not conflate it with the editor.
+
+## Current item: DOSKEY history persistence and completion hardening
+
+Specs: `specifications/08-command-catalogue-and-utilities/help/doskey.md`,
+`specifications/01-contracts-and-platform-scope/05-configuration-file.md`,
+`specifications/04-shared-state/01-state-files.md`.
+Status: **history persistence and quoted completion done**.
+
+- Temporary state is the bounded history vector and completion cursor for one
+  session. Persistent state is the submitted history shared by the account and
+  host, stored with the existing atomic locked state protocol.
+- A second process recalls prior commands through the locked persistent store.
+  Quoted paths and filenames with blanks complete with balanced quotes.
+- An unusable home/persistent store warns, then keeps a fully functional
+  in-memory per-session history.
+- The reusable persistent namespace is covered by reopen and host-separation
+  tests.
+- Next action: expose `DOSKEY /HISTORY` through the command/session boundary,
+  then harden multiple completion matches and remaining editor keys.
+
+## Current item: DOSKEY /HISTORY command
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/doskey.md`.
+Status: **done for `/HISTORY`**.
+
+- Expose the current session's bounded history through a command-owned
+  `DOSKEY /HISTORY` page; persistent decode and line-editor state remain the
+  single source of truth.
+- A real terminal now submits commands, runs `DOSKEY /HISTORY`, and receives
+  the session lines in order through the same state used by Up/Down.
+- Runtime `DOSKEY /?` and `HELP DOSKEY` share command-owned help.
+- Next action: harden completion match behavior and remaining DOSKEY utility
+  options individually.
+
+## Current item: MKLINK symbolic links and junction metadata
+
+Specs: `specifications/08-command-catalogue-and-utilities/help/mklink.md`,
+`specifications/06-virtual-paths-and-environment/04-filesystem-compatibility.md`.
+Status: **done on Linux for symbolic, `/D`, `/H` and `/J` creation**.
+
+- The generic persistent namespace is now available and tested, so MKLINK can
+  persist link kind and Windows target bound to the created symlink's
+  dev/inode/ctime identity.
+- Default file symbolic link, `/D` directory link and `/J` junction all create
+  genuine native symlinks; `/H` still creates a hard link.
+- Records are bound to dev/inode/ctime and validated immediately after writing.
+  A replacement cannot satisfy an old record.
+- Persistence or final revalidation failure reports a partial operation.
+- Next action: implement consumers of tracked link kinds, then continue
+  remaining file-related command gaps.
+
+## Current item: Preserve MKLINK records on REN
+
+Specs: `specifications/06-virtual-paths-and-environment/04-filesystem-compatibility.md`,
+`specifications/08-command-catalogue-and-utilities/help/ren.md`.
+Status: **done**.
+
+- A symlink rename preserves dev/inode but can change ctime. REN must rebind
+  the persisted kind/target record to the new validated ctime.
+- REN and wildcard REN refresh tracked ctime metadata after successful rename.
+  A failure reports that the rename happened but metadata could not be updated.
+
+## Current item: MOVE tracked symlink
+
+Specs: `specifications/08-command-catalogue-and-utilities/help/move.md`,
+`specifications/06-virtual-paths-and-environment/04-filesystem-compatibility.md`.
+Status: **done on the same filesystem**.
+
+- Same-filesystem MOVE acts on a symlink itself and refreshes MKLINK metadata
+  after the destination rename.
+- A product-created junction moves as the link itself, retains the target, and
+  refreshes its identity record to the moved ctime. Cross-filesystem symlink
+  moves remain explicitly open.
+
+## Current item: MOVE wildcard tracked symlinks
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/move.md`.
+Status: **done on the same filesystem**.
+
+- A wildcard move selects regular files, directories and symlink entries, while
+  recursive traversal is never used for a symlink.
+- Wildcard MOVE now moves symlink entries without target traversal and refreshes
+  tracked identity using metadata captured before each rename.
+
+## Current item: REN wildcard symlink metadata
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/ren.md`.
+Status: **done**.
+
+- Existing wildcard substitution must include symlink entries and refresh
+  tracked records after rename.
+- `REN *.lnk *.alias` keeps the symlink and target, and validates the refreshed
+  ctime record after the wildcard rename.
+
+## Current item: DEL removes link itself
+
+Spec: `specifications/06-virtual-paths-and-environment/04-filesystem-compatibility.md`,
+`specifications/08-command-catalogue-and-utilities/help/del.md`.
+Status: **done**.
+
+- Explicit, wildcard, recursive and directory-operand DEL removes a symlink
+  entry itself and never traverses or deletes its target.
+- DEL explicit, wildcard and recursive paths remove symlink entries with
+  `remove_file`; target files and descendants remain untouched.
+
+## Current item: Completion of directory symlinks
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/doskey.md`.
+Status: **done**.
+
+- A completed symlink to a directory must receive `\`, not the file suffix.
+- Tab now follows metadata only for display classification: a directory symlink
+  receives `\`, and the following path component remains usable. A dangling or
+  looping symlink keeps the file suffix safely.
+
+## Current item: batch parameter path modifiers
+
+Spec: `specifications/07-command-interpreter-and-batch/04-batch-and-flow-control.md`,
+Windows 11 observations in `10-windows-11-observations.md`.
+Status: **done**.
+
+- Batch `%~f`, `%~d`, `%~p`, `%~n`, `%~x` and combinations are resolved through
+  virtual drives; `%0` retains typed spelling while `%~f0` uses the actual
+  batch file's resolved Windows path, including inside `CALL :label`.
+- Real batch and `CALL :label` invocations resolve `%0` through the actual
+  resolved batch path, while `%~f1` and component modifiers use the current
+  virtual drive. `%0` itself retains typed spelling.
+- FOR and batch expansion now use one path-modifier helper; public expansion
+  without drives still rejects drive resolution explicitly.
+
+## Current item: DIR reparse-point attribute
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/dir.md`.
+Status: **done**.
+
+- Reparse points are a file attribute surfaced by MKLINK; implement `DIR
+  /A:L` and `/A:-L` for native symlinks without duplicating metadata.
+- `DIR /A:L` selects native symlinks and `/A:-L` excludes them while ordinary
+  files and directories remain selectable.
+- The test failed on the unsupported attribute before the focused H/D/L
+  predicate extension.
+- Next action: continue remaining file-command attributes and link consumers.
+
+## Current item: PATH command extensions for batch modifiers
+
+Spec: `specifications/07-command-interpreter-and-batch/07-program-resolution.md`.
+Status: **done**.
+
+- The PATH modifier test exposed a prerequisite: a bare `p4` does not search
+  `p4.COM`, `.EXE`, `.BAT` and `.CMD`.
+- Bare lookup now probes exact name and `.COM`, `.EXE`, `.BAT`, `.CMD` per
+  current/PATH directory. `p4` resolves `bin/p4.bat`, `%0` stays `p4`, and
+  `%~f0`/`%~dp0` use the found path.
+
+## Current item: CALL command second expansion
+
+Specs: `specifications/08-command-catalogue-and-utilities/help/call.md`,
+`specifications/07-command-interpreter-and-batch/04-batch-and-flow-control.md`.
+Status: **done**.
+
+- Non-label `CALL command` performs a second environment expansion after the
+  normal batch pass; `CALL :label` remains on its argument-frame path.
+- The red regression printed literal `%v%`; the second environment pass now
+  emits `value`. Label calls retain their separate parameter-frame handling.
+
+## Current item: CALL nesting depth
+
+Specs: `specifications/07-command-interpreter-and-batch/04-batch-and-flow-control.md`,
+Windows 11 CALL observation.
+Status: **done**.
+
+- Windows evidence reaches 150 recursive CALL levels. The current hard-coded
+  100-level cap contradicts that measured prerequisite.
+- A 150-file CALL chain now reaches the final command and returns successfully.
+  The stack guard remains at a bounded 256 frames.
+
+## Current item: EXIT numeric status parsing
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/exit.md`,
+Windows 11 exit-code observations.
+Status: **done**.
+
+- Windows evidence: malformed numeric text yields status 0, signed 32-bit
+  overflow follows the low 32-bit value, and `/B` outside a batch ends the
+  interpreter route rather than doing nothing.
+- Invalid text after failure now gives 0, and `2147483648` is stored as
+  `-2147483648` through EXIT `/B`.
+
+## Current item: FOR /F command source
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/for.md`.
+Status: **done for single-quoted command source**.
+
+- A single-quoted `/F` set is executed as a child Bat command with the session
+  environment; stdout is tokenized by the existing `/F` options.
+- A single-quoted source runs via child Bat, receives session environment, and
+  its stdout is tokenized by the existing options. Child failure propagates.
+- Double-quoted strings, backquotes, and `/F` file/command combinations remain
+  separate open items.
+
+## Current item: FOR /F string and usebackq matrix
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/for.md`.
+Status: **done**.
+
+- Preserve the `usebackq` flag in the AST so quote kinds select command,
+  literal-string or file input according to the Microsoft matrix.
+- Double-quoted/default strings, single-quoted/usebackq strings, and
+  backquoted/usebackq child commands all use the same tokenizer. Double-quoted
+  usebackq remains a filename.
+
+## Current item: DOSKEY Page Up/Down history navigation
+
+Specs: `specifications/08-command-catalogue-and-utilities/help/doskey.md`,
+Microsoft Learn DOSKEY (updated 2025-10-22).
+Status: **done**.
+
+- Page Up recalls the first stored command; Page Down recalls the most recent
+  stored command. Leaving history restores the draft.
+- A real terminal now recalls first and latest entries through Page Up/Page
+  Down, without adding an execution between the navigation steps.
+
+## Current item: DOSKEY cursor editing in canonical mode
+
+Specs: `specifications/07-command-interpreter-and-batch/02-interactive-prompt.md`,
+`specifications/08-command-catalogue-and-utilities/help/doskey.md`.
+Status: **done**.
+
+- Preserve the canonical terminal contract and apply received Left/Right,
+  Home/End and insert edits to the completed line buffer before execution.
+- A recalled command now supports Left/Right, Home/End and insertion before
+  execution while the terminal remains canonical for child-process safety.
+
+## Current item: EXIT /B outside batch
+
+Specs: `specifications/08-command-catalogue-and-utilities/help/exit.md`,
+Windows 11 exit observations.
+Status: **done**.
+
+- At `cmd /c`, `exit /b n` ends the interpreter route even when no batch frame
+  exists; inside a batch it still leaves only one frame.
+- The route-level regression confirms `EXIT /B 7` returns 7 and owns the rest
+  of the command line, while batch-level regressions still leave one frame.
+
+## Current item: MOVE directory success text
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/move.md`.
+Status: **done**.
+
+- Windows evidence requires `1 dir(s) moved.` for a directory source.
+- Same-filesystem directory moves now print `1 dir(s) moved.`; regular and
+  symlink entries retain the file summary.
+
+## Current item: MOVE directory across filesystems
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/move.md`.
+Status: **done on Linux without symlinks/special entries**.
+
+- A cross-filesystem directory move validates the complete source tree before
+  copying; symlinks and special entries are rejected before destination writes.
+- A nested tree moves between `/tmp` and `/dev/shm`, removes its source and
+  reports `1 dir(s) moved.`. A symlink is found by preflight before the
+  destination directory is created.
+
+## Current item: DEL directory operand
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/del.md`,
+Windows 11 observations in that page.
+Status: **done**.
+
+- Windows evidence records directory operands as confirmation of `<path>\*`
+  before deleting its direct regular-file contents; empty stdin deletes nothing.
+- Negative `DEL directory` preserves direct files; affirmative removes direct
+  regular files in stable order, skips subdirectories, and `/Q` is silent.
+- The implementation routes through shared virtual enumeration and never
+  follows directory symlinks.
+
+## Current item: DOSKEY macros
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/doskey.md`.
+Source: Microsoft Learn DOSKEY (updated 2025-10-22).
+Status: **done for macros, `/MACROS`, `/HISTORY` and `/MACROFILE`**.
+
+- Implement session-local macro definition/deletion, `/MACROS`, `/HISTORY`
+  alias `/H`, `/MACROFILE=<file>`, and command-line expansion with `$1`-`$9`,
+  `$*`, `$T`, `$G`, `$L`, `$B` and `$$`.
+- Macros expand only at column 1 and not inside batch files. Macro persistence
+  is explicit through `/MACROS > file` plus `/MACROFILE=file`.
+- A real terminal defines a parameterized `$T` macro, expands it with `$1` and
+  `$*`, saves `/MACROS`, clears it, reloads through `/MACROFILE`, and executes
+  it again.
+- The parser is column-zero and command-line-only; batch execution bypasses
+  macro expansion.
+- Next action: cover leading-space/batch exclusions, then remaining insertion,
+  size and history-editing controls.
+
+## Current item: DOSKEY history clearing
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/doskey.md`.
+Status: **done**.
+
+- `/REINSTALL` clears in-memory editor/session history and atomically writes an
+  empty persistent history.
+- `/REINSTALL` clears editor/session history and replaces the persistent
+  payload atomically. A new process cannot find the cleared marker.
+- Storage failure reports the error while retaining the in-memory clear.
+
+## Current item: DOSKEY list size
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/doskey.md`.
+Status: **done**.
+
+- `/LISTSIZE=<count>` changes temporary and persistent history limits together.
+  The resize transaction reads and rewrites the latest locked payload.
+- A size of two keeps exactly the newest two entries, including across a new
+  process. Invalid, zero and oversized counts fail with no resize.
+
 ## User clarification: session environment and executable files
 
 The user superseded the previous direct-program environment decision: all
@@ -2419,6 +2861,50 @@ Status: **done**.
   is byte-identical.
 - Next action: add the single regular-file COPY subset.
 
+## Current item: COPY omitted target
+
+Spec: `help/copy.md`. Status: **done**.
+
+- One source with no target copies into the current directory; same-location
+  copy still follows self-copy refusal.
+
+## Current item: COPY concatenation
+
+Spec: `help/copy.md`. Status: **done for one + operand list**.
+
+- Default concatenation uses `/A` semantics and one trailing 0x1A; `/B` keeps
+  all source bytes. Destination may be explicit or current-directory/name
+  policy.
+
+## Current item: COPY /A
+
+Spec: `help/copy.md`. Status: **done**.
+
+- `/A` reads only through the first 0x1A and writes one trailing 0x1A. The
+  shared copy primitive receives a binary/text mode for future XCOPY reuse.
+
+## Current item: COPY /V
+
+Status: **done**.
+
+- `/V` verifies binary, `/A` and concatenated destination bytes against intended
+  output and reports explicit failure.
+
+## Current item: MOVE /Y and directory move
+
+Spec: `help/move.md`. Status: **done on same filesystem**.
+
+- `/Y` overwrites one existing regular destination; without it no overwrite.
+- One non-symlink directory can be renamed or moved into an existing directory.
+  Wildcards, `/-Y`, interactive prompts and cross-filesystem fallback remain.
+
+## Current item: MOVE wildcard
+
+Status: **done**.
+
+- One source wildcard moves matching files/directories into an existing
+  directory using `/Y` collision policy.
+
 ## Current item: single-file COPY
 
 Spec: `specifications/08-command-catalogue-and-utilities/help/copy.md`.
@@ -2473,6 +2959,112 @@ Spec: command-owned help policy. Status: **done for all current commands**.
 - Runtime tests cover command-owned dispatch and detailed parameter presence
   for the complex FOR, IF and DIR help pages.
 
+## Current item: ordinary FOR wildcards
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/for.md`.
+Status: **in progress**.
+
+- Task: expand `*`/`?` in ordinary literal sets through the shared
+  mount-visible directory enumeration. Non-wildcard literal items remain
+  literal; no-match patterns produce no iterations.
+- Fix: literal wildcard items use `matching_entries`; ordinary sets retain
+  files and directories, while `/D` continues to filter directories.
+- Green: wildcard expansion, literal preservation and no-match behavior pass;
+  all eleven FOR-focused regressions pass.
+
+## Current item: non-parenthesized IF bodies
+
+Spec: `specifications/07-command-interpreter-and-batch/04-batch-and-flow-control.md`.
+Status: **in progress**.
+
+- Task: allow one plain command body after a supported IF condition; the rest
+  of the line, including `&`, belongs to the IF body. Plain `else` remains
+  command text.
+- Fix: split the condition's final operand from the remainder, parse the entire
+  remaining line as the true body, and retain the parenthesized ELSE path
+  unchanged.
+- Green: parser and runtime tests prove plain bodies and `&` ownership for true
+  and false conditions.
+
+## Current item: FOR grouped and nested bodies
+
+Status: **done after regression audit**.
+
+- Added focused runtime proof for parenthesized grouped bodies and nested loops.
+- Existing parser/runtime already handled both; stale spec/help entries were
+  corrected rather than adding duplicate logic.
+
+## Current item: SHIFT boundaries
+
+Status: **done after regression audit**.
+
+- Covered `/0`, `/2`, `/9`, `%0`/`%2` movement and unchanged `%*`.
+
+## Current item: FOR path modifiers
+
+Spec: `help/for.md`. Status: **in progress**.
+
+- Task: implement `%~x`, `f`, `d`, `p`, `n`, combinations and quote removal
+  through virtual paths. Attributes/short names/time/size/PATH search remain
+  open.
+- Fix: command and raw command trees substitute `%~...var` after direct `%var`
+  expansion, deriving components through the virtual-path resolver for `f`.
+- Green: `%~nxi`, `%~di%~pi` and `%~fi` are covered on wildcard-expanded paths.
+
+## Current item: REN / RENAME
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/ren.md`.
+Status: **done for single file/directory names**.
+
+- Implemented one regular file or directory rename in place, with aliases,
+  virtual path lookup, destination-name-only validation and no overwrite.
+- `/ ?` and HELP share the command-owned text. Wildcard substitution and
+  case-only rename remain open.
+
+## Current item: REN wildcard substitution
+
+Spec: `help/ren.md`. Status: **in progress**.
+
+- Task: one source wildcard pattern maps captures into a target name pattern;
+  visible entries remain in one directory and collisions are atomic per
+  selected rename.
+
+## Current item: GOTO duplicate/backward audit
+
+Status: **done; existing behavior proven**.
+
+- First duplicate label and terminating backward jump are now covered.
+
+## Current item: TYPE multiple files
+
+Spec: `help/type.md`. Status: **done**.
+
+- TYPE writes multiple explicit operands in argument order without separators
+  and uses the shared path/read error behavior. Wildcards/devices remain open.
+
+## Current item: TYPE wildcard operands
+
+Status: **done**.
+
+- Each explicit operand may contain one filename `*`/`?` pattern; regular
+  matches are sorted within that operand and concatenated without separators.
+
+## Current item: MD/RD directory operations
+
+Specs: `help/md.md` and `help/rd.md`. Status: **in progress**.
+
+- Task: MD creates one nested path; RD removes one empty directory. Recursive
+  `/S`, `/Q`, multiple paths and extension-disabled behavior remain open.
+- Green: MD creates intermediate directories; RD removes empty directories and
+  refuses file, non-empty and current directory. Alias/help tests pass.
+
+## Current item: RD /S /Q
+
+Spec: `help/rd.md`. Status: **done for quiet recursive deletion**.
+
+- `/S /Q` delegates final tree removal to the safely resolved native directory.
+  Interactive `/S` and `/Q` without `/S` remain explicitly rejected.
+
 ## Current item: COPY help drift
 
 Spec: `specifications/08-command-catalogue-and-utilities/help/copy.md`.
@@ -2493,6 +3085,86 @@ Status: **done; specification/prerequisite only**.
   mandatory reuse points; no host `cp` fallback or parallel path engine.
 - `copy_one` is now `pub(super)` for a future XCOPY module. No XCOPY behavior
   was claimed or implemented in this step.
+
+## Current item: TREE external module
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/tree.md`.
+Status: **done**.
+
+- TREE.EXE is the active external command proof; module-owned help, `/A`,
+  `/F`, `/E`, recursion and shared filesystem/stdout callbacks.
+- Direct and explicit `TREE.EXE` lookup, `/ ?`, hidden entries, symlink-directory
+  non-recursion and cached command-file restoration are covered.
+- Checks: `cargo test --offline --locked --test invocation tree_ -- --nocapture`
+  (3 passed); build recovery test (1 passed); strict Clippy and `git diff
+  --check` passed.
+- `CSCRIPT`/`WSCRIPT` are explicitly queued as separate child-process commands,
+  and as a separate project/package, never in-process module engines.
+
+## Current item: PROMPT command
+
+Spec: `specifications/07-command-interpreter-and-batch/02-interactive-prompt.md`.
+Status: **done**.
+
+- `PROMPT [text]` changes the session variable; bare `PROMPT` restores `$P$G`.
+- `PROMPT /?`, `HELP PROMPT`, the bare HELP catalogue and command-owned help are
+  wired.
+- Red test failed before dispatch. Final invocation test and pseudo-terminal
+  immediate-change test passed.
+- Next action: define the first safe process-visibility stub (TASKLIST), then
+  implement TASKKILL separately without conflating enumeration and termination.
+
+## Current item: MD multiple paths
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/md.md`.
+Status: **done**.
+
+- DOS 6.22 file-operation subset; modern multi-path syntax is the first open
+  MD behavior.
+- Red test confirmed the previous implementation treated the full line as one
+  path. MD now parses operands, creates each nested/quoted path in order, and
+  then reports success.
+- Check: focused multi-path test passed; next run covers existing MD/RD and
+  command-help regressions.
+- Next action: continue with the next smallest open process-flow/file-operation
+  behavior before DOSKEY.
+
+## Current item: RD multiple paths
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/rd.md`.
+Status: **done**.
+
+- DOS 6.22 file-operation subset; RD's next open behavior is processing
+  multiple explicit paths in one invocation.
+- Red test confirmed a second operand produced a syntax error. RD now applies
+  its options to every explicit path, preserving per-path safety checks.
+- Check: focused multi-path test passed; next run covers all RD regressions and
+  command-owned help.
+- Next action: continue with the next smallest open process-flow/file-operation
+  behavior before DOSKEY.
+
+## Current item: DEL multiple names
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/del.md`.
+Status: **done**.
+
+- DOS 6.22 file-operation subset. `/P` remains blocked until commands receive
+  a bounded input/confirmation service rather than direct `stdin` access.
+- Red test confirmed multiple operands were rejected. DEL/ERASE now processes
+  explicit names and patterns in order, including quoted operands, and stops on
+  the first error.
+- Check: focused multi-name test passed; next run covers all DEL regressions and
+  command-owned help.
+- Next action: continue with the next smallest open process-flow/file-operation
+  behavior before DOSKEY.
+
+## Current item: COPY /B and /Y
+
+Spec: `specifications/08-command-catalogue-and-utilities/help/copy.md`.
+Status: **done**.
+
+- `/B` explicitly selects the existing binary transfer; `/Y` explicitly permits
+  overwrite in the current non-interactive subset. Unknown switches still fail.
 
 ## Architecture decision: standardized command modules
 
@@ -2738,6 +3410,28 @@ Status: **done**.
   thousand-separator helper.
 - Green: detailed output now includes `bytes free`; focused test passes.
 - Next action: add volume label/serial or entry metadata ownership.
+
+## Current item: DIR /B /S
+
+Spec: `help/dir.md`. Status: **done for bare full-path recursion**.
+
+- Recursive mount-visible traversal preserves full virtual paths and does not
+  follow symlink directories. Detailed `/S` remains open.
+
+## Current item: DIR /A and /O
+
+Status: **done for H/D attributes and N/E/S/D/G sorting**.
+
+- `/A` accepts hidden and directory selectors with negation.
+- `/O` accepts name/extension/group/size/time and ordered reverse keys; bare
+  `/O` means group-then-name. Other attributes/sort services stay open.
+
+## Current item: DIR /T
+
+Status: **done**.
+
+- `/T:W`, `/T:C` and `/T:A` select modified/created/accessed time for detailed
+  rendering and `/O:D`; bare output remains unchanged.
 
 ## Backlog: migrate internal command help
 
@@ -3023,6 +3717,20 @@ Status: **done**.
   status 0.
 - Green: wildcard alias selection and all prior single-file DEL tests pass.
 - Next action: widen another independently specified filesystem command.
+
+## Current item: DEL /F and /Q
+
+Spec: `help/del.md`. Status: **done for accepted policy flags**.
+
+- `/Q` maps to the current non-interactive policy; `/F` does not bypass Unix
+  directory permissions. Other flags remain explicit open work.
+
+## Current item: DEL /S
+
+Spec: `help/del.md`. Status: **done**.
+
+- `/S` recursively applies one filename pattern through mount-visible
+  directories and never follows symlink directories.
 
 ## Current item: reject unsupported DIR options
 

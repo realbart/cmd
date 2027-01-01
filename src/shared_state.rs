@@ -18,7 +18,7 @@ const MAX_TEMP_CREATE_ATTEMPTS: usize = 128;
 
 static NEXT_TEMP: AtomicUsize = AtomicUsize::new(0);
 
-/// A user's boot-scoped state directory on one host.
+/// A user's lock-protected boot-scoped or persistent state directory on one host.
 #[derive(Clone)]
 pub struct StateStore {
     directory: PathBuf,
@@ -37,6 +37,13 @@ impl StateStore {
         Self::open(home, &host, &boot)
     }
 
+    /// Opens persistent state shared across boots for one host and namespace.
+    pub fn open_persistent_current(home: &Path, namespace: &str) -> Result<Self, String> {
+        let host = platform::host_name()
+            .map_err(|error| format!("cannot determine the host name: {error}"))?;
+        Self::open_persistent(home, &host, namespace)
+    }
+
     /// Opens or initializes `~/.bat/run/<host>/boot-<boot>` for one boot.
     pub fn open(home: &Path, host: &str, boot: &str) -> Result<Self, String> {
         validate_name(host)?;
@@ -47,6 +54,20 @@ impl StateStore {
         reject_legacy_layout(&host_directory)?;
         let boot_directory = format!("{BOOT_DIRECTORY_PREFIX}{boot}");
         let directory = private_directory(host_directory.join(&boot_directory), &boot_directory)?;
+        Self::from_directory(directory)
+    }
+
+    /// Opens or initializes `~/.bat/<namespace>/<host>` for persistent state.
+    pub fn open_persistent(home: &Path, host: &str, namespace: &str) -> Result<Self, String> {
+        validate_name(host)?;
+        validate_name(namespace)?;
+        let bat = private_directory(home.join(".bat"), ".bat")?;
+        let category = private_directory(bat.join(namespace), namespace)?;
+        let directory = private_directory(category.join(host), host)?;
+        Self::from_directory(directory)
+    }
+
+    fn from_directory(directory: PathBuf) -> Result<Self, String> {
         let original_directory = Arc::new(
             platform::open_directory_no_follow(&directory)
                 .map_err(|error| format!("cannot open shared-state directory: {error}"))?,

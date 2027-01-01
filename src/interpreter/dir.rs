@@ -11,30 +11,38 @@ const WIDE_WIDTH: usize = 80;
 pub(super) const HELP_TEXT: &[u8] =
     b"Displays a list of files and subdirectories in a directory.\n\
 \n\
-DIR [drive:][path][pattern] [/B] [/C] [/D] [/L] [/N] [/P] [/Q] [/R]\n\
+DIR [drive:][path][pattern] [/A[:attributes]] [/B] [/C] [/D] [/L] [/N]\n\
+    [/P] [/Q] [/R] [/S]\n\
     [/W] [/X] [/4]\n\
 \n\
   [drive:][path][pattern]\n\
               Selects the directory and one * or ? filename pattern.\n\
 \n\
-  /B          Show bare names without a header or summary. Working.\n\
-  /C          Use thousand separators in detailed sizes. Working.\n\
-              Use /-C to disable separators. Working.\n\
-  /D          Show a wide, terminal-width column layout. Working.\n\
-  /L          Lowercase displayed names. Working.\n\
-  /N          Select detailed rows with date, type/size and long name. Working.\n\
+  /A[H|D|L|-H|-D|-L]\n\
+              Filter hidden H, directory D and reparse L attributes.\n\
+              Bare /A includes H.\n\
+\n\
+  /B          Show bare names without a header or summary.\n\
+  /C          Use thousand separators in detailed sizes.\n\
+              Use /-C to disable separators.\n\
+  /D          Show a wide, terminal-width column layout.\n\
+  /L          Lowercase displayed names.\n\
+  /N          Select detailed rows with date, type/size and long name.\n\
+  /O[:order]  Sort by N/E/G/S/D; - reverses the following key.\n\
   /P          Pause between screens. Recognized; paging service is open.\n\
   /Q          Show file ownership. Recognized; ownership service is open.\n\
   /R          Show alternate data streams. Recognized; stream service is open.\n\
-  /W          Show a terminal-width wide layout. Working.\n\
+  /S          Recurse; /B /S prints full virtual paths.\n\
+  /T[:field]  Use W last written, C created, or A accessed time.\n\
+  /W          Show a terminal-width wide layout.\n\
   /X          Show generated short names. Recognized; 8.3 service is open.\n\
-  /4          Select four-digit years in detailed output. Working.\n\
+  /4          Select four-digit years in detailed output.\n\
 \n\
 Plain DIR uses the detailed layout. Current detailed rows use modified UTC\n\
 time until the culture service exists, followed by file/directory counts and\n\
 available bytes. Volume label/serial headers, culture-aware dates, recursion,\n\
-sorting, attribute filters, owner/stream/short-name fields and paging remain\n\
-open. Attribute filters, sorting options, recursion, time-field options,\n\
+sorting, owner/stream/short-name fields and paging remain\n\
+open. Other attribute selectors, sorting options, recursion, time-field options,\n\
 multiple patterns and directory-spanning patterns are not accepted.\n";
 
 struct DirOptions {
@@ -49,6 +57,10 @@ struct DirOptions {
     show_owner: bool,
     show_streams: bool,
     show_short_names: bool,
+    recursive: bool,
+    attributes: Option<Vec<(u8, bool)>>,
+    sort: Option<Vec<(u8, bool)>>,
+    time_field: u8,
     target: Vec<u8>,
 }
 
@@ -82,6 +94,23 @@ pub fn run(session: &mut Session, rest: &[u8]) -> io::Result<()> {
             return Ok(());
         }
     };
+    if options.recursive {
+        if !options.bare {
+            session.fail("Detailed DIR /S output is not implemented yet.");
+            return Ok(());
+        }
+        if let Some(output) = recursive_bare(
+            session,
+            directory,
+            pattern,
+            options.lowercase,
+            options.attributes.as_deref(),
+        )? {
+            session.set_status(0);
+            session.print(&output)?;
+        }
+        return Ok(());
+    }
     let found = match session.drives.entries(directory) {
         Ok(entries) => entries,
         Err(error) => {
@@ -94,16 +123,29 @@ pub fn run(session: &mut Session, rest: &[u8]) -> io::Result<()> {
     for entry in found {
         let _ = (entry.created, entry.accessed);
         let name = entry.name;
-        if !name.starts_with('.') && wildcard_matches(pattern, &name) {
+        if attributes_match(
+            options.attributes.as_deref(),
+            name.starts_with('.'),
+            entry.file_type.is_dir(),
+            entry.file_type.is_symlink(),
+        ) && wildcard_matches(pattern, &name)
+        {
             entries.push(DisplayEntry {
                 name,
                 directory: entry.file_type.is_dir(),
                 size: entry.size,
                 modified: entry.modified,
+                created: entry.created,
+                accessed: entry.accessed,
             });
         }
     }
-    sort_entries(&mut entries, options.lowercase);
+    sort_entries(
+        &mut entries,
+        options.lowercase,
+        options.sort.as_deref(),
+        options.time_field,
+    );
     if entries.is_empty() && pattern != "*" {
         session.fail("File Not Found");
         return Ok(());
@@ -150,6 +192,10 @@ fn parse_options(session: &mut Session, argument: &[u8]) -> Option<DirOptions> {
         show_owner: false,
         show_streams: false,
         show_short_names: false,
+        recursive: false,
+        attributes: None,
+        sort: None,
+        time_field: b'W',
         target: Vec::new(),
     };
     let mut token = Vec::new();
@@ -164,7 +210,27 @@ fn parse_options(session: &mut Session, argument: &[u8]) -> Option<DirOptions> {
             if token.is_empty() {
                 continue;
             }
-            if token.eq_ignore_ascii_case(b"/B") {
+            if token.eq_ignore_ascii_case(b"/A") {
+                options.attributes = Some(Vec::new());
+            } else if token.len() > 2 && token[..2].eq_ignore_ascii_case(b"/A") {
+                let value = token[2..].strip_prefix(b":").unwrap_or(&token[2..]);
+                let mut attributes = Vec::new();
+                let mut negate = false;
+                for byte in value {
+                    match byte {
+                        b'-' => negate = true,
+                        b'h' | b'H' | b'd' | b'D' | b'l' | b'L' => {
+                            attributes.push((byte.to_ascii_uppercase(), !negate));
+                            negate = false;
+                        }
+                        _ => {
+                            session.fail("DIR /A attribute is not supported yet.");
+                            return None;
+                        }
+                    }
+                }
+                options.attributes = Some(attributes);
+            } else if token.eq_ignore_ascii_case(b"/B") {
                 options.bare = true;
             } else if token.eq_ignore_ascii_case(b"/D") {
                 options.columns = true;
@@ -180,14 +246,56 @@ fn parse_options(session: &mut Session, argument: &[u8]) -> Option<DirOptions> {
                 options.thousand_separator = false;
             } else if token.eq_ignore_ascii_case(b"/N") {
                 options.long_format = true;
+            } else if token.eq_ignore_ascii_case(b"/O") {
+                options.sort = Some(vec![(b'G', false), (b'N', false)]);
+            } else if token.len() > 2 && token[..2].eq_ignore_ascii_case(b"/O") {
+                let value = token[2..].strip_prefix(b":").unwrap_or(&token[2..]);
+                let mut reverse = false;
+                let mut sort = Vec::new();
+                for byte in value {
+                    match byte {
+                        b'-' => reverse = true,
+                        b'n' | b'N' | b'e' | b'E' | b'g' | b'G' | b's' | b'S' | b'd' | b'D' => {
+                            sort.push((byte.to_ascii_uppercase(), reverse));
+                            reverse = false;
+                        }
+                        _ => {
+                            session.fail("DIR /O sort key is not supported.");
+                            return None;
+                        }
+                    }
+                }
+                if reverse || sort.is_empty() {
+                    session.fail("DIR /O sort key is not supported.");
+                    return None;
+                }
+                options.sort = Some(sort);
             } else if token.eq_ignore_ascii_case(b"/P") {
                 options.pause = true;
+            } else if token.eq_ignore_ascii_case(b"/T") {
+                options.time_field = b'W';
+            } else if token.len() > 2 && token[..2].eq_ignore_ascii_case(b"/T") {
+                let value = token[2..].strip_prefix(b":").unwrap_or(&token[2..]);
+                if let [field] = value {
+                    let field = field.to_ascii_uppercase();
+                    if matches!(field, b'W' | b'C' | b'A') {
+                        options.time_field = field;
+                    } else {
+                        session.fail("DIR /T time field is not supported.");
+                        return None;
+                    }
+                } else {
+                    session.fail("DIR /T time field is not supported.");
+                    return None;
+                }
             } else if token.eq_ignore_ascii_case(b"/Q") {
                 options.show_owner = true;
             } else if token.eq_ignore_ascii_case(b"/R") {
                 options.show_streams = true;
             } else if token.eq_ignore_ascii_case(b"/X") {
                 options.show_short_names = true;
+            } else if token.eq_ignore_ascii_case(b"/S") {
+                options.recursive = true;
             } else if token.starts_with(b"/") {
                 session.fail(&format!(
                     "DIR option is not supported: {}",
@@ -213,11 +321,102 @@ fn parse_options(session: &mut Session, argument: &[u8]) -> Option<DirOptions> {
     Some(options)
 }
 
+fn recursive_bare(
+    session: &mut Session,
+    directory: &str,
+    pattern: &str,
+    lowercase: bool,
+    attributes: Option<&[(u8, bool)]>,
+) -> io::Result<Option<Vec<u8>>> {
+    let shown = match session.drives.shown(directory) {
+        Ok(shown) => shown,
+        Err(error) => {
+            session.fail(&error.to_string());
+            return Ok(None);
+        }
+    };
+    let mut entries = match session.drives.entries(directory) {
+        Ok(entries) => entries,
+        Err(error) => {
+            session.fail(&error.to_string());
+            return Ok(None);
+        }
+    };
+    entries.sort_by_key(|entry| fold(entry.name.as_bytes()));
+    let mut output = Vec::new();
+    let mut directories = Vec::new();
+    for entry in entries {
+        let hidden = entry.name.starts_with('.');
+        if attributes_match(
+            attributes,
+            hidden,
+            entry.file_type.is_dir(),
+            entry.file_type.is_symlink(),
+        ) && wildcard_matches(pattern, &entry.name)
+        {
+            let path = if shown.ends_with('\\') {
+                format!("{shown}{}", entry.name)
+            } else {
+                format!("{shown}\\{}", entry.name)
+            };
+            output.extend_from_slice(
+                if lowercase {
+                    path.to_ascii_lowercase()
+                } else {
+                    path
+                }
+                .as_bytes(),
+            );
+            output.push(b'\n');
+        }
+        if entry.file_type.is_dir() {
+            directories.push(entry.name);
+        }
+    }
+    for name in directories {
+        let child = if directory.ends_with('\\') {
+            format!("{directory}{name}")
+        } else {
+            format!("{directory}\\{name}")
+        };
+        if let Some(child_output) = recursive_bare(session, &child, pattern, lowercase, attributes)?
+        {
+            output.extend_from_slice(&child_output);
+        } else {
+            return Ok(None);
+        }
+    }
+    Ok(Some(output))
+}
+
+fn attributes_match(
+    attributes: Option<&[(u8, bool)]>,
+    hidden: bool,
+    directory: bool,
+    reparse: bool,
+) -> bool {
+    match attributes {
+        None => !hidden,
+        Some([]) => true,
+        Some(attributes) => attributes.iter().all(|(attribute, wanted)| {
+            let actual = match attribute {
+                b'H' => hidden,
+                b'D' => directory,
+                b'L' => reparse,
+                _ => false,
+            };
+            actual == *wanted
+        }),
+    }
+}
+
 struct DisplayEntry {
     name: String,
     directory: bool,
     size: u64,
     modified: Option<std::time::SystemTime>,
+    created: Option<std::time::SystemTime>,
+    accessed: Option<std::time::SystemTime>,
 }
 
 fn render_bare(entries: &[DisplayEntry]) -> Vec<u8> {
@@ -230,9 +429,47 @@ fn render_bare(entries: &[DisplayEntry]) -> Vec<u8> {
     output
 }
 
-fn sort_entries(entries: &mut [DisplayEntry], unsorted: bool) {
-    if !unsorted {
+fn sort_entries(
+    entries: &mut [DisplayEntry],
+    unsorted: bool,
+    sort: Option<&[(u8, bool)]>,
+    time_field: u8,
+) {
+    if let Some(keys) = sort {
+        entries.sort_by(|left, right| {
+            for (key, reverse) in keys {
+                let ordering = match key {
+                    b'N' => fold(left.name.as_bytes()).cmp(&fold(right.name.as_bytes())),
+                    b'E' => {
+                        let left_extension = left.name.rsplit_once('.').map_or("", |(_, x)| x);
+                        let right_extension = right.name.rsplit_once('.').map_or("", |(_, x)| x);
+                        fold(left_extension.as_bytes()).cmp(&fold(right_extension.as_bytes()))
+                    }
+                    b'G' => right.directory.cmp(&left.directory),
+                    b'S' => left.size.cmp(&right.size),
+                    b'D' => selected_time(left, time_field).cmp(&selected_time(right, time_field)),
+                    _ => std::cmp::Ordering::Equal,
+                };
+                if ordering != std::cmp::Ordering::Equal {
+                    return if *reverse {
+                        ordering.reverse()
+                    } else {
+                        ordering
+                    };
+                }
+            }
+            std::cmp::Ordering::Equal
+        });
+    } else if !unsorted {
         entries.sort_by_key(|entry| fold(entry.name.as_bytes()));
+    }
+}
+
+fn selected_time(entry: &DisplayEntry, field: u8) -> Option<std::time::SystemTime> {
+    match field {
+        b'C' => entry.created,
+        b'A' => entry.accessed,
+        _ => entry.modified,
     }
 }
 
@@ -271,8 +508,7 @@ fn render_detailed(
             files += 1;
             total_bytes += entry.size;
         }
-        let time = entry
-            .modified
+        let time = selected_time(entry, options.time_field)
             .and_then(|time| platform::format_utc_time(time, options.four_digit_year))
             .unwrap_or_else(|| "????-??-?? ??:??".to_owned());
         let size = if entry.directory {
@@ -359,12 +595,16 @@ mod tests {
                 directory: false,
                 size: 0,
                 modified: None,
+                created: None,
+                accessed: None,
             },
             DisplayEntry {
                 name: "bravo".to_owned(),
                 directory: false,
                 size: 0,
                 modified: None,
+                created: None,
+                accessed: None,
             },
         ];
         assert_eq!(render_wide(&entries, 8), b"alpha  \nbravo  \n");
@@ -379,15 +619,19 @@ mod tests {
                 directory: false,
                 size: 0,
                 modified: None,
+                created: None,
+                accessed: None,
             },
             DisplayEntry {
                 name: "Alpha".to_owned(),
                 directory: false,
                 size: 0,
                 modified: None,
+                created: None,
+                accessed: None,
             },
         ];
-        sort_entries(&mut entries, true);
+        sort_entries(&mut entries, true, None, b'W');
         assert_eq!(entries[0].name, "zulu");
     }
 }

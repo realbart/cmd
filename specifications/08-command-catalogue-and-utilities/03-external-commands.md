@@ -17,3 +17,13 @@ unrelated host utility. See [implementation order](README.md#implementation-orde
 file, has documented switches and errors, works with virtual paths and
 redirection, and returns the expected status. Removing its command file
 prevents ordinary lookup. Missing modules fail explicitly, not as success.
+
+`CSCRIPT` and `WSCRIPT` are host-process commands, not trusted in-process
+modules, and are maintained as a separate project/package from `bat` and the
+in-process command modules. Select an explicit script-engine executable, launch it as a child
+process, pass Windows paths/arguments through the normal native-process
+boundary, and preserve stdin/stdout/stderr and exit status. Do not load an
+engine DLL or script runtime into `bat`, and do not expose module callbacks to
+script hosts. Headed/windowed `WSCRIPT` requires a platform-specific windowing
+strategy; if unavailable, reject clearly rather than silently substituting
+`CSCRIPT`.

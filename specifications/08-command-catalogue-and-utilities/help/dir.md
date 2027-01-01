@@ -138,8 +138,8 @@ DIR /S /O:N
   - locale-aware date/time and number grouping.
 - Wide-format headers and summaries, plus terminal-width selection and paging.
 - Wide-format headers and summaries, plus paging.
-- Recursion, sorting options, attributes, ownership, short names and alternate
-  streams.
+- Detailed recursive headers, remaining attributes, ownership, short names and
+  alternate streams.
 - Multiple patterns, path patterns spanning directories, exact Windows
   wildcard and 8.3 semantics, no-match message text, and redirected/paged
   output.
@@ -201,11 +201,23 @@ Required flag/value separation:
   matching behavior, which remains a separate implementation decision.
 - `/S` affects recursive enumeration only; file matching and mount visibility
   are still supplied by the shared filesystem service.
+- `/S /B` recursively lists full virtual paths for matches, visiting entries in
+  each directory in case-folded order and never following symlink directories.
+  Detailed `/S` headers/summaries remain open.
 
 Defaults and presets:
 
 - Plain DIR excludes hidden/system entries unless an explicit attribute filter
   changes selection.
+- `/O[:sort]` accepts `N` name, `E` extension, `S` size, `D` modified time and
+  `G` directory grouping. `-` reverses the following criterion; multiple keys
+  are processed in written order. Bare `/O` means `G` then `N`.
+- `/T[:field]` selects `W` modified, `C` creation or `A` access time for
+  detailed rows and `/O:D`.
+- Accepted `/A` subset uses `H` (dot-name hidden), `D` (directory) and `L`
+  (native symbolic/reparse link), with `-` negation. `/A` without a value
+  includes hidden entries. Other Windows
+  attributes remain not accepted.
 - Thousand separators default on for the detailed numeric layout.
 - Environment `DIRCMD` is parsed with the same declaration as command-line
   options.

@@ -15,7 +15,10 @@ pub struct Parser<'a> {
 
 impl<'a> Parser<'a> {
     pub fn new(line: &'a [u8]) -> Self {
-        Self { cursor: Cursor::new(line), depth: 0 }
+        Self {
+            cursor: Cursor::new(line),
+            depth: 0,
+        }
     }
 
     pub fn line(mut self) -> Result<Option<Node>, ParseError> {
@@ -152,40 +155,26 @@ impl<'a> Parser<'a> {
             self.cursor.skip_delimiters();
         }
         let rest = self.cursor.rest();
-        let open = rest
-            .iter()
-            .position(|&byte| byte == b'(')
-            .ok_or(ParseError::MissingCommand)?;
-        let condition = rest[..open].trim_ascii_end();
-        let condition = if is_keyword(condition, b"defined") {
-            let name = condition[b"defined".len()..].trim_ascii();
-            if name.is_empty() {
-                return Err(ParseError::MissingCommand);
-            }
-            IfCondition::Defined(name.to_vec())
-        } else if is_keyword(condition, b"exist") {
-            let path = condition[b"exist".len()..].trim_ascii();
-            if path.is_empty() {
-                return Err(ParseError::MissingCommand);
-            }
-            IfCondition::Exists(path.to_vec())
-        } else if is_keyword(condition, b"errorlevel") {
-            let number = condition[b"errorlevel".len()..].trim_ascii();
-            let number = std::str::from_utf8(number)
-                .ok()
-                .and_then(|number| number.parse().ok())
-                .ok_or(ParseError::MissingCommand)?;
-            IfCondition::ErrorLevel(number)
-        } else if is_keyword(condition, b"cmdextversion") {
-            let number = condition[b"cmdextversion".len()..].trim_ascii();
-            let number = std::str::from_utf8(number)
-                .ok()
-                .and_then(|number| number.parse().ok())
-                .ok_or(ParseError::MissingCommand)?;
-            IfCondition::CmdExtVersion(number)
-        } else {
-            parse_comparison(condition, ignore_case)?
-        };
+        let open = rest.iter().position(|&byte| byte == b'(');
+        if open.is_none() {
+            let (condition_end, body_start) = plain_if_parts(rest)?;
+            let condition = parse_if_condition(&rest[..condition_end], ignore_case)?;
+            let body = &rest[body_start..];
+            let parser = Parser {
+                cursor: Cursor::new(body),
+                depth: self.depth,
+            };
+            let when_true = Box::new(parser.line()?.ok_or(ParseError::MissingCommand)?);
+            self.cursor.advance(rest.len());
+            return Ok(Node::If {
+                condition,
+                negate,
+                when_true,
+                when_false: None,
+            });
+        }
+        let open = open.unwrap();
+        let condition = parse_if_condition(rest[..open].trim_ascii_end(), ignore_case)?;
         self.cursor.advance(open);
         let when_true = Box::new(self.group(true)?);
 
@@ -201,6 +190,7 @@ impl<'a> Parser<'a> {
             if self.cursor.peek() != Some(b'(') {
                 return Err(ParseError::MissingCommand);
             }
+
             Some(Box::new(self.group(false)?))
         } else {
             None
@@ -278,7 +268,7 @@ impl<'a> Parser<'a> {
             .next()
             .filter(u8::is_ascii_alphabetic)
             .ok_or(ParseError::MissingCommand)?;
-        if let Some((ForTokens::Indices(tokens), _, _, _)) = &file_options {
+        if let Some((ForTokens::Indices(tokens), _, _, _, _)) = &file_options {
             let end = if variable.is_ascii_lowercase() {
                 b'z'
             } else {
@@ -331,8 +321,53 @@ impl<'a> Parser<'a> {
                 root,
                 pattern: pattern.to_vec(),
             }
-        } else if let Some((tokens, delimiters, skip, eol)) = file_options {
+        } else if let Some((tokens, delimiters, skip, eol, usebackq)) = file_options {
             let path = rest[..close].trim_ascii();
+            let quote = path.first().copied();
+            if path.len() >= 2
+                && ((quote == Some(b'\'') && !usebackq) || (quote == Some(b'`') && usebackq))
+                && path.last() == Some(&quote.unwrap())
+            {
+                let command = &path[1..path.len() - 1];
+                if command.trim_ascii().is_empty() {
+                    return Err(ParseError::MissingCommand);
+                }
+                self.cursor.advance(close + 1);
+                self.cursor.skip_delimiters();
+                if !is_keyword(self.cursor.rest(), b"do") {
+                    return Err(ParseError::MissingCommand);
+                }
+                return self.finish_for(
+                    variable,
+                    ForItems::Command {
+                        command: command.to_vec(),
+                        tokens,
+                        delimiters,
+                        skip,
+                        eol,
+                    },
+                );
+            }
+            if path.len() >= 2
+                && ((quote == Some(b'\'') && usebackq) || (quote == Some(b'"') && !usebackq))
+                && path.last() == Some(&quote.unwrap())
+            {
+                self.cursor.advance(close + 1);
+                self.cursor.skip_delimiters();
+                if !is_keyword(self.cursor.rest(), b"do") {
+                    return Err(ParseError::MissingCommand);
+                }
+                return self.finish_for(
+                    variable,
+                    ForItems::String {
+                        text: path[1..path.len() - 1].to_vec(),
+                        tokens,
+                        delimiters,
+                        skip,
+                        eol,
+                    },
+                );
+            }
             let one_quoted_path = path.first() == Some(&b'"')
                 && path.last() == Some(&b'"')
                 && path[1..path.len().saturating_sub(1)]
@@ -367,6 +402,10 @@ impl<'a> Parser<'a> {
         if !is_keyword(self.cursor.rest(), b"do") {
             return Err(ParseError::MissingCommand);
         }
+        self.finish_for(variable, items)
+    }
+
+    fn finish_for(&mut self, variable: u8, items: ForItems) -> Result<Node, ParseError> {
         self.cursor.advance(2);
         self.cursor.skip_delimiters();
         let body = Box::new(self.sequence()?.ok_or(ParseError::MissingCommand)?);
@@ -380,11 +419,12 @@ impl<'a> Parser<'a> {
 
 fn parse_for_file_options(
     cursor: &mut Cursor,
-) -> Result<(ForTokens, Vec<u8>, usize, u8), ParseError> {
+) -> Result<(ForTokens, Vec<u8>, usize, u8, bool), ParseError> {
     let mut tokens = ForTokens::Indices(vec![1]);
     let mut delimiters = b" \t".to_vec();
     let mut skip = 0;
     let mut eol = b';';
+    let mut usebackq = false;
     if cursor.peek() == Some(b'"') {
         cursor.advance(1);
         let rest = cursor.rest();
@@ -396,6 +436,7 @@ fn parse_for_file_options(
         cursor.advance(end + 1);
         for option in options.split(|&byte| byte == b' ') {
             if option.eq_ignore_ascii_case(b"usebackq") {
+                usebackq = true;
                 continue;
             }
             let Some(equals) = option.iter().position(|&byte| byte == b'=') else {
@@ -434,7 +475,7 @@ fn parse_for_file_options(
         }
         cursor.skip_delimiters();
     }
-    Ok((tokens, delimiters, skip, eol))
+    Ok((tokens, delimiters, skip, eol, usebackq))
 }
 
 fn parse_token_indices(value: &[u8]) -> Result<Vec<usize>, ParseError> {
@@ -487,6 +528,96 @@ fn numeric_sequence(set: &[u8]) -> Result<ForItems, ParseError> {
         return Err(ParseError::MissingCommand);
     }
     Ok(ForItems::Range { start, step, end })
+}
+
+fn parse_if_condition(condition: &[u8], ignore_case: bool) -> Result<IfCondition, ParseError> {
+    if is_keyword(condition, b"defined") {
+        let name = condition[b"defined".len()..].trim_ascii();
+        if name.is_empty() {
+            return Err(ParseError::MissingCommand);
+        }
+        Ok(IfCondition::Defined(name.to_vec()))
+    } else if is_keyword(condition, b"exist") {
+        let path = condition[b"exist".len()..].trim_ascii();
+        if path.is_empty() {
+            return Err(ParseError::MissingCommand);
+        }
+        Ok(IfCondition::Exists(path.to_vec()))
+    } else if is_keyword(condition, b"errorlevel") {
+        let number = condition[b"errorlevel".len()..].trim_ascii();
+        let number = std::str::from_utf8(number)
+            .ok()
+            .and_then(|number| number.parse().ok())
+            .ok_or(ParseError::MissingCommand)?;
+        Ok(IfCondition::ErrorLevel(number))
+    } else if is_keyword(condition, b"cmdextversion") {
+        let number = condition[b"cmdextversion".len()..].trim_ascii();
+        let number = std::str::from_utf8(number)
+            .ok()
+            .and_then(|number| number.parse().ok())
+            .ok_or(ParseError::MissingCommand)?;
+        Ok(IfCondition::CmdExtVersion(number))
+    } else {
+        parse_comparison(condition, ignore_case)
+    }
+}
+
+fn plain_if_parts(text: &[u8]) -> Result<(usize, usize), ParseError> {
+    let keyword = [
+        b"defined".as_slice(),
+        b"exist",
+        b"errorlevel",
+        b"cmdextversion",
+    ]
+    .into_iter()
+    .find(|keyword| is_keyword(text, keyword));
+    let condition_end = if let Some(keyword) = keyword {
+        word_end(text, skip_blanks(text, keyword.len()))?
+    } else {
+        let operator_end = [b"lss".as_slice(), b"equ", b"neq", b"leq", b"gtr", b"geq"]
+            .into_iter()
+            .find_map(|name| keyword_between(text, name).map(|range| range.end))
+            .or_else(|| {
+                text.windows(2)
+                    .position(|pair| pair == b"==")
+                    .map(|start| start + 2)
+            })
+            .ok_or(ParseError::MissingCommand)?;
+        word_end(text, skip_blanks(text, operator_end))?
+    };
+    let body_start = skip_blanks(text, condition_end);
+    if body_start == text.len() {
+        return Err(ParseError::MissingCommand);
+    }
+    Ok((condition_end, body_start))
+}
+
+fn skip_blanks(text: &[u8], mut at: usize) -> usize {
+    while text.get(at).is_some_and(u8::is_ascii_whitespace) {
+        at += 1;
+    }
+    at
+}
+
+fn word_end(text: &[u8], start: usize) -> Result<usize, ParseError> {
+    if start == text.len() {
+        return Err(ParseError::MissingCommand);
+    }
+    let mut at = start;
+    if text[at] == b'"' {
+        at += 1;
+        while let Some(byte) = text.get(at) {
+            at += 1;
+            if *byte == b'"' {
+                return Ok(at);
+            }
+        }
+        return Err(ParseError::MissingCommand);
+    }
+    while text.get(at).is_some_and(|byte| !byte.is_ascii_whitespace()) {
+        at += 1;
+    }
+    Ok(at)
 }
 
 fn parse_comparison(condition: &[u8], ignore_case: bool) -> Result<IfCondition, ParseError> {

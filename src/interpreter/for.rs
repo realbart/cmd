@@ -20,6 +20,8 @@ FOR /F \"options\" %x IN (file) DO command\n\
 Runs command for each selected entry and substitutes the case-sensitive loop\n\
 variable %x; batch files use %%x. Literal sets split on blanks, commas and\n\
 semicolons. Command may contain compound & sequences for every iteration.\n\
+Wildcards * and ? in literal set items expand to mount-visible files and\n\
+directories; a pattern with no matches runs no iteration.\n\
 \n\
   %x        One-letter, case-sensitive replacement variable.\n\
   set       Literal items or the source selected by a mode below.\n\
@@ -31,11 +33,15 @@ semicolons. Command may contain compound & sequences for every iteration.\n\
   delims=   Explicit delimiter bytes instead of blank and tab.\n\
   skip=     Number of physical lines to skip before tokenization.\n\
   eol=      One byte that makes a line a comment when it is the first byte.\n\
-  usebackq  Permit one quoted file name with spaces.\n\
+  usebackq  Swap quotes: backquotes run commands, single quotes are strings,\n\
+            and double quotes permit one file name with spaces.\n\
 \n\
-Batch files use %%x for the loop variable. Unsupported behavior includes\n\
-nested loops, grouped bodies, wildcard expansion for ordinary FOR sets,\n\
-modifiers, command/string /F sources and additional /F options.\n";
+Path modifiers in %~...x remove quotes and combine drive (d), path (p),\n\
+name (n), extension (x), or full virtual path (f).\n\
+\n\
+Batch files use %%x for the loop variable. Grouped and nested bodies are\n\
+supported. Unsupported behavior includes\n\
+additional modifiers, string/backquote /F sources and /F options.\n";
 
 pub fn run(session: &mut Session, variable: u8, items: &ForItems, body: &Node) -> io::Result<()> {
     session.set_status(0);
@@ -43,7 +49,13 @@ pub fn run(session: &mut Session, variable: u8, items: &ForItems, body: &Node) -
     match items {
         ForItems::Literal(items) => {
             for item in items {
-                run_for_iteration(session, body, variable, item)?;
+                if item.contains(&b'*') || item.contains(&b'?') {
+                    for matched in matching_entries(session, item, false) {
+                        run_for_iteration(session, body, variable, &matched)?;
+                    }
+                } else {
+                    run_for_iteration(session, body, variable, item)?;
+                }
             }
         }
         ForItems::Range { start, step, end } => {
@@ -86,11 +98,37 @@ pub fn run(session: &mut Session, variable: u8, items: &ForItems, body: &Node) -
                 run_for_tokens(session, body, variable, &values)?;
             }
         }
+        ForItems::Command {
+            command,
+            tokens,
+            delimiters,
+            skip,
+            eol,
+        } => {
+            for values in tokenized_command(session, command, tokens, delimiters, *skip, *eol) {
+                run_for_tokens(session, body, variable, &values)?;
+            }
+        }
+        ForItems::String {
+            text,
+            tokens,
+            delimiters,
+            skip,
+            eol,
+        } => {
+            for values in tokenized_bytes(text, tokens, delimiters, *skip, *eol) {
+                run_for_tokens(session, body, variable, &values)?;
+            }
+        }
     }
     Ok(())
 }
 
 fn matching_directories(session: &mut Session, pattern: &[u8]) -> Vec<Vec<u8>> {
+    matching_entries(session, pattern, true)
+}
+
+fn matching_entries(session: &mut Session, pattern: &[u8], directories_only: bool) -> Vec<Vec<u8>> {
     let Ok(pattern) = paths::without_quotes(pattern) else {
         session.fail("IF/FOR path contains non-UTF-8 bytes.");
         return Vec::new();
@@ -100,14 +138,7 @@ fn matching_directories(session: &mut Session, pattern: &[u8]) -> Vec<Vec<u8>> {
         (&pattern[..index], &pattern[index + 1..])
     });
     let parent_shown = if parent.is_empty() { "." } else { parent };
-    let native = match session.drives.native(parent_shown) {
-        Ok(native) => native,
-        Err(error) => {
-            session.fail(&error.to_string());
-            return Vec::new();
-        }
-    };
-    let entries = match fs::read_dir(native) {
+    let entries = match session.drives.entries(parent_shown) {
         Ok(entries) => entries,
         Err(error) => {
             session.fail(&error.to_string());
@@ -117,26 +148,11 @@ fn matching_directories(session: &mut Session, pattern: &[u8]) -> Vec<Vec<u8>> {
     let prefix = slash.map_or_else(String::new, |index| pattern[..=index].to_owned());
     let mut matches = Vec::new();
     for entry in entries {
-        let entry = match entry {
-            Ok(entry) => entry,
-            Err(error) => {
-                session.fail(&error.to_string());
-                continue;
-            }
-        };
-        match entry.file_type() {
-            Ok(kind) if kind.is_dir() => {}
-            Ok(_) => continue,
-            Err(error) => {
-                session.fail(&error.to_string());
-                continue;
-            }
-        }
-        let Ok(actual) = entry.file_name().into_string() else {
+        if directories_only && !entry.file_type.is_dir() {
             continue;
-        };
-        if wildcard_matches(name, &actual) {
-            matches.push(format!("{prefix}{actual}").into_bytes());
+        }
+        if wildcard_matches(name, &entry.name) {
+            matches.push(format!("{prefix}{}", entry.name).into_bytes());
         }
     }
     matches.sort_by_key(|path| fold(path));
@@ -308,6 +324,56 @@ fn tokenized_file(
             return Vec::new();
         }
     };
+    tokenized_bytes(&bytes, tokens, delimiters, skip, eol)
+}
+
+fn tokenized_command(
+    session: &mut Session,
+    command: &[u8],
+    tokens: &ForTokens,
+    delimiters: &[u8],
+    skip: usize,
+    eol: u8,
+) -> Vec<Vec<Vec<u8>>> {
+    let executable = match std::env::current_exe() {
+        Ok(executable) => executable,
+        Err(error) => {
+            session.fail(&error.to_string());
+            return Vec::new();
+        }
+    };
+    let mut child = std::process::Command::new(executable);
+    child
+        .arg("-c")
+        .arg(platform::to_os(command))
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::inherit());
+    if let Err(error) = session.apply_environment(&mut child) {
+        session.fail(error);
+        return Vec::new();
+    }
+    let output = match child.output() {
+        Ok(output) => output,
+        Err(error) => {
+            session.fail(&error.to_string());
+            return Vec::new();
+        }
+    };
+    if !output.status.success() {
+        session.set_status(output.status.code().unwrap_or(1));
+        session.set_command_succeeded(false);
+        return Vec::new();
+    }
+    tokenized_bytes(&output.stdout, tokens, delimiters, skip, eol)
+}
+
+fn tokenized_bytes(
+    bytes: &[u8],
+    tokens: &ForTokens,
+    delimiters: &[u8],
+    skip: usize,
+    eol: u8,
+) -> Vec<Vec<Vec<u8>>> {
     bytes
         .split(|&byte| byte == b'\n')
         .skip(skip)
@@ -361,7 +427,7 @@ fn run_for_tokens(
 ) -> io::Result<()> {
     let mut body = body.clone();
     for (offset, value) in values.iter().enumerate() {
-        substitute_for_variable_in_node(&mut body, variable + offset as u8, value);
+        substitute_for_variable_in_node(session, &mut body, variable + offset as u8, value);
     }
     run_node(session, &body)
 }
@@ -373,11 +439,11 @@ fn run_for_iteration(
     value: &[u8],
 ) -> io::Result<()> {
     let mut body = body.clone();
-    substitute_for_variable_in_node(&mut body, variable, value);
+    substitute_for_variable_in_node(session, &mut body, variable, value);
     run_node(session, &body)
 }
 
-fn substitute_for_variable(text: &[u8], variable: u8, value: &[u8]) -> Vec<u8> {
+fn substitute_for_variable(session: &Session, text: &[u8], variable: u8, value: &[u8]) -> Vec<u8> {
     let marker = [b'%', variable];
     let mut output = Vec::new();
     let mut rest = text;
@@ -387,31 +453,58 @@ fn substitute_for_variable(text: &[u8], variable: u8, value: &[u8]) -> Vec<u8> {
         rest = &rest[position + marker.len()..];
     }
     output.extend_from_slice(rest);
+    substitute_for_modified_variable(session, &output, variable, value)
+}
+
+fn substitute_for_modified_variable(
+    session: &Session,
+    text: &[u8],
+    variable: u8,
+    value: &[u8],
+) -> Vec<u8> {
+    let mut output = Vec::new();
+    let mut rest = text;
+    while let Some(position) = rest.windows(2).position(|bytes| bytes == b"%~") {
+        output.extend_from_slice(&rest[..position]);
+        let after = &rest[position + 2..];
+        let Some(end) = after.iter().position(|byte| *byte == variable) else {
+            output.extend_from_slice(b"%~");
+            rest = after;
+            continue;
+        };
+        let modifiers = &after[..end];
+        output.extend_from_slice(
+            &crate::expansion::path_modifiers::apply(&session.drives, value, modifiers, None)
+                .unwrap_or_else(|_| value.to_vec()),
+        );
+        rest = &after[end + 1..];
+    }
+    output.extend_from_slice(rest);
     output
 }
 
-fn substitute_for_variable_in_node(node: &mut Node, variable: u8, value: &[u8]) {
+fn substitute_for_variable_in_node(session: &Session, node: &mut Node, variable: u8, value: &[u8]) {
     match node {
         Node::Command(command) => {
-            command.text = substitute_for_variable(&command.text, variable, value);
-            command.raw_text = substitute_for_variable(&command.raw_text, variable, value);
+            command.text = substitute_for_variable(session, &command.text, variable, value);
+            command.raw_text = substitute_for_variable(session, &command.raw_text, variable, value);
         }
         Node::Help(_) => {}
-        Node::For { body, .. } => substitute_for_variable_in_node(body, variable, value),
+        Node::For { body, .. } => substitute_for_variable_in_node(session, body, variable, value),
         Node::If {
             when_true,
             when_false,
             ..
         } => {
-            substitute_for_variable_in_node(when_true, variable, value);
+            substitute_for_variable_in_node(session, when_true, variable, value);
             if let Some(when_false) = when_false {
-                substitute_for_variable_in_node(when_false, variable, value);
+                substitute_for_variable_in_node(session, when_false, variable, value);
             }
         }
-        Node::Group { body, .. } => substitute_for_variable_in_node(body, variable, value),
+        Node::Group { body, .. } => substitute_for_variable_in_node(session, body, variable, value),
         Node::Pipe(parts) | Node::And(parts) | Node::Or(parts) | Node::Sequence(parts) => {
             for part in parts {
-                substitute_for_variable_in_node(part, variable, value);
+                substitute_for_variable_in_node(session, part, variable, value);
             }
         }
     }

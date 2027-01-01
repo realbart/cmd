@@ -1,7 +1,7 @@
 # REN / RENAME
 
-**Status:** Modern Windows CMD reference draft; not implemented or validated
-against MS-DOS 6.22. [Source](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/ren)
+**Status:** Initial one-name file-or-directory subset.
+[Source](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/ren)
 
 **Windows 95 observation:** Help returned to the prompt; wildcard and
 collision behavior still need direct tests. See
@@ -25,6 +25,25 @@ REN *.bak *.old
 ```
 
 `/?` displays help.
+
+## Implemented
+
+- `REN old-name new-name` and `RENAME` rename one file or directory.
+- A case-only destination renames the existing entry without treating it as a
+  collision on case-sensitive hosts.
+- The source uses normal virtual path and case-insensitive lookup.
+- The destination must be one name in the source directory; a drive or path
+  separator is rejected.
+- Existing destinations are not overwritten. Success is silent and status 0.
+- Wildcard matches include symlink entries and never follow their targets.
+- `REN /?` and `HELP REN` use command-owned help.
+
+## Still open
+
+- Wildcards spanning multiple ambiguous captures and historical short-name
+  substitution rules.
+- Exact collision and host attribute behavior.
+- Platform-specific permission and cross-device error normalization.
 
 ## Compatibility and tests
 

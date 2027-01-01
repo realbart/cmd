@@ -10,8 +10,7 @@ Moves later batch parameters down into the visible positions.\n\
   /0 ... /9  Keep earlier positions and shift starting at that index.\n\
 \n\
 Outside a batch file the command has no effect.\n\
-\n\
-Invalid-option errors and exhausted-argument edge cases are still open.\n";
+Invalid options fail without shifting arguments.\n";
 
 pub fn run(session: &mut Session, rest: &[u8]) -> std::io::Result<()> {
     let option = rest.trim_ascii();

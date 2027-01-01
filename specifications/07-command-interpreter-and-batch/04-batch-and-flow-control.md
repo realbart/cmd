@@ -33,9 +33,10 @@ timeouts; do not invent a 16-level nesting limit without evidence.
 ## Still open for partially implemented commands
 
 - **CALL:** missing non-batch targets, quoting/redirection, recursion limits and
-  parameter modifiers; runtime `CALL /?` and HELP registration.
-- **GOTO:** duplicate labels, backwards-loop termination, malformed input and
-  runtime `GOTO /?` / HELP.
+  remaining non-batch expansion details; batch path modifiers now use the
+  shared virtual path service. Runtime `CALL /?` and HELP registration.
+- **GOTO:** malformed input beyond the basic forms. First duplicate labels,
+  backwards jumps and runtime help are implemented.
 - **SHIFT:** invalid-option behavior, all `/n` boundaries, `%*` stability and
   runtime `SHIFT /?` / HELP.
 - **EXIT:** malformed/overflowing status and `/B` outside batch; runtime

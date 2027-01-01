@@ -46,6 +46,13 @@ ERASE /A:H *.tmp
 - One filename pattern containing `*` or `?` deletes all matching regular
   files in one directory, in case-folded order. Directory and symlink matches
   are skipped.
+- Multiple explicit names and patterns are processed in command-line order.
+  A quoted path is one operand.
+- A directory operand selects its direct regular-file entries. Without `/Q` it
+  asks `<full virtual path>\*, Are you sure (Y/N)?` once before deleting;
+  `/Q` suppresses that directory-level confirmation.
+- Symbolic links are selected as entries. Deleting one removes the link itself
+  with no traversal and leaves its target unchanged.
 - Paths may be quoted and use the normal virtual-drive and case-insensitive
   resolution.
 - A successful deletion is silent and sets status 0.
@@ -56,9 +63,17 @@ ERASE /A:H *.tmp
 
 ## Still open
 
-- Multiple names, recursive wildcards and directory operands.
-- `/P`, `/F`, `/S`, `/Q`, `/A`, confirmation, hidden/read-only attributes and
-  recovery from partial multi-file operations.
+- Recursive wildcards and directory traversal through a symlink.
+- `/A`, hidden/read-only attributes and recovery
+  from partial multi-file operations.
+- `/Q` is accepted and suppresses the prompt policy; the implemented subset was
+  already non-interactive. `/F` is accepted but does not bypass host Unix
+  permissions.
+- `/S` recursively applies the one filename pattern in visible subdirectories.
+  Symlinks are not followed.
+- `/P` asks once per selected regular file. `Y` or `YES` confirms; an empty,
+  negative or incomplete answer does not delete that file. `/Q` suppresses the
+  prompt by quiet policy and therefore takes precedence when both are present.
 
 **Acceptance:** Tests run only in disposable directories and prove case-insensitive
 path resolution, aliases, quoted paths, missing operands/files and directory

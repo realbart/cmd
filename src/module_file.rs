@@ -3,7 +3,7 @@
 
 use crate::module_interface::{
     CMD_EXECUTE_SYMBOL, CMD_MARKER, CMD_MARKER_SYMBOL, HELP_EXECUTE_SYMBOL, HELP_MARKER,
-    HELP_MARKER_SYMBOL,
+    HELP_MARKER_SYMBOL, TREE_EXECUTE_SYMBOL, TREE_MARKER, TREE_MARKER_SYMBOL,
 };
 
 const IDENTIFICATION: &[u8] = b"\x7fELF\x02\x01";
@@ -24,6 +24,10 @@ pub fn is_cmd(file: &[u8]) -> bool {
 /// Whether the file is the shipped HELP command module.
 pub fn is_help(file: &[u8]) -> bool {
     recognize(file, HELP_MARKER_SYMBOL, HELP_EXECUTE_SYMBOL, &HELP_MARKER).unwrap_or(false)
+}
+
+pub fn is_tree(file: &[u8]) -> bool {
+    recognize(file, TREE_MARKER_SYMBOL, TREE_EXECUTE_SYMBOL, &TREE_MARKER).unwrap_or(false)
 }
 
 /// `None` means that the file is not a well-formed ELF module.

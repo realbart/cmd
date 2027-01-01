@@ -71,6 +71,20 @@ pub enum ForItems {
         skip: usize,
         eol: u8,
     },
+    Command {
+        command: Vec<u8>,
+        tokens: ForTokens,
+        delimiters: Vec<u8>,
+        skip: usize,
+        eol: u8,
+    },
+    String {
+        text: Vec<u8>,
+        tokens: ForTokens,
+        delimiters: Vec<u8>,
+        skip: usize,
+        eol: u8,
+    },
 }
 
 #[derive(Clone, Debug)]

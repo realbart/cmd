@@ -1,7 +1,8 @@
 # TREE
 
 **Priority:** External DOS 6.22 file utility; default target: modern Windows.
-**Status:** Not implemented.
+**Status:** External module implemented for `/A`, `/F` and `/E`; remaining
+compatibility research is listed below.
 
 Display the directory structure below a path as a tree.
 

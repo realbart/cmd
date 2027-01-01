@@ -44,7 +44,11 @@ them; unsupported capabilities must eventually be indicated in product help.
 - [EXIT](exit.md)
 - [SETLOCAL / ENDLOCAL](setlocal.md)
 - [REM](rem.md)
+- [MD / MKDIR](md.md)
+- [RD / RMDIR](rd.md)
 - [TYPE](type.md)
 - [TREE](tree.md)
 - [HELP](help.md)
 - [Drive switching](drive-switching.md)
+- `MKLINK /H` creates native hard links; symbolic links and junctions remain
+  blocked on durable link metadata.

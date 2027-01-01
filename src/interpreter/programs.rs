@@ -10,6 +10,8 @@ use crate::virtual_path::split_drive;
 use std::io;
 use std::path::PathBuf;
 
+const COMMAND_EXTENSIONS: &[&str] = &[".COM", ".EXE", ".BAT", ".CMD"];
+
 pub enum Missing {
     /// No file of that name.
     NotFound,
@@ -24,7 +26,7 @@ pub enum Missing {
 pub fn find(session: &Session, name: &[u8]) -> Result<PathBuf, Missing> {
     let name = std::str::from_utf8(name).map_err(|_| Missing::NotFound)?;
     let is_path = name.contains(['\\', '/']) || split_drive(name).0.is_some();
-    let candidates = if is_path {
+    let base_candidates = if is_path {
         vec![name.to_owned()]
     } else {
         let path = session
@@ -37,6 +39,21 @@ pub fn find(session: &Session, name: &[u8]) -> Result<PathBuf, Missing> {
             .collect::<Vec<_>>();
         std::iter::once(name.to_owned()).chain(listed).collect()
     };
+    let mut candidates = Vec::new();
+    for candidate in base_candidates {
+        let extend = candidate
+            .rsplit(['\\', '/'])
+            .next()
+            .is_some_and(|name| !name.contains('.'));
+        candidates.push(candidate.clone());
+        if extend {
+            candidates.extend(
+                COMMAND_EXTENSIONS
+                    .iter()
+                    .map(|extension| format!("{candidate}{extension}")),
+            );
+        }
+    }
     let mut missing = Missing::NotFound;
     for candidate in candidates {
         let file = match session.drives.native(&candidate) {

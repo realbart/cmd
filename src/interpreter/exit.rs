@@ -25,10 +25,14 @@ pub fn run(session: &mut Session, rest: &[u8]) -> io::Result<()> {
         argument = after.trim_ascii_start();
         leave_batch = session.batch_depth > 0;
     }
-    let status = std::str::from_utf8(argument)
-        .ok()
-        .and_then(|text| text.parse().ok());
-    let status = status.unwrap_or(session.status());
+    let status = if argument.is_empty() {
+        session.status()
+    } else {
+        std::str::from_utf8(argument)
+            .ok()
+            .and_then(|text| text.parse::<i64>().ok())
+            .map_or(0, |status| status as i32)
+    };
     if leave_batch {
         session.set_status(status);
         session.set_command_succeeded(status == 0);

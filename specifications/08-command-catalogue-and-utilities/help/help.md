@@ -16,7 +16,8 @@ HELP.EXE command
   routes.
 - Registered help pages currently cover `CALL`, `CD`/`CHDIR`, `COPY`,
   `DEL`/`ERASE`, `DIR`, `ECHO`, `ENDLOCAL`, `EXIT`, `FOR`, `GOTO`, `IF`,
-  `MOVE`, `REM`, `SET`, `SETLOCAL`, `SHIFT` and `TYPE`.
+  `MD`/`MKDIR`, `MOVE`, `RD`/`RMDIR`, `REM`, `REN`/`RENAME`, `SET`,
+  `SETLOCAL`, `SHIFT` and `TYPE`.
 - On Unix, the shipped HELP.EXE file is an external native module. Bare `HELP`
   and `HELP.EXE` resolve through the loader.
 - Bare `HELP` lists the currently available internal commands. `HELP command`

@@ -121,6 +121,11 @@ created by another process during cleanup. Unknown state versions, unsafe
 ownership, permission failures and unavailable persistent identity must be
 handled explicitly, not silently treated as a successful junction creation.
 
+The Linux implementation binds a record to the symlink's device, inode and
+change time. Readers must recheck the current metadata against all three
+values before honoring the stored Windows kind or target. A stale record is
+ordinary untracked-link data, not a junction or typed symbolic link.
+
 ### Acceptance and sources
 
 Use isolated, timeout-bounded tests for product-created and pre-existing

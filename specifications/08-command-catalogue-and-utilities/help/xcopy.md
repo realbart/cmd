@@ -1,10 +1,30 @@
 # XCOPY
 
-**Priority:** DOS 6.22 subset; default target: modern Windows. **Status:** Research draft;
-not implemented. Windows 95 help lists `/A`, `/M`, `/D`, `/P`, `/S`, `/E`,
-`/V` and `/W`. Test semantics and availability of additional switches.
+**Priority:** DOS 6.22 subset; default target: modern Windows. **Status:**
+Initial external-module subset. Windows 95 help lists `/A`, `/M`, `/D`, `/P`,
+`/S`, `/E`, `/V` and `/W`. Test semantics and availability of additional switches.
 
 Copy files and directory trees, with optional selection and prompting.
+
+```text
+XCOPY source target [/S] [/E] [/Y] [/Q]
+```
+
+## Implemented
+
+- `/S` copies subdirectory contents recursively.
+- `/E` creates empty directories and enables recursive traversal.
+- `/Y` accepts non-interactive overwrite policy.
+- `/Q` suppresses per-file output but still prints the copied-file summary.
+- The command runs as a trusted external `.exe` module and uses host
+  filesystem enumeration, directory creation, copy and stdout services.
+
+## Still open
+
+- File wildcards, `/A`, `/M`, `/D`, `/P`, `/W`, `/V`, `/I`, `/J`, `/B`,
+  `/COMPRESS`, prompting, timestamps/attributes and exclusion lists.
+- Exact collision, partial failure, source-is-file and destination ambiguity.
+- Integration into external `HELP XCOPY`.
 
 | Option | DOS-era research lead |
 |---|---|
